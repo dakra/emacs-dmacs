@@ -364,16 +364,20 @@ The NS backend still handles events, menus, and scrollbars."
 (defun gpu-status ()
   "Display current Metal GPU backend status in the minibuffer."
   (interactive)
-  (if (not (fboundp 'gpu-backend-p))
-      (message "GPU backend not compiled in")
-    (if (not (gpu-backend-p))
-        (message "GPU backend not available on this system")
-      (let ((status (gpu-animation-status)))
+  (cond
+   ((not (fboundp 'gpu-backend-p))
+    (message "GPU backend not compiled in"))
+   ((not (gpu-backend-p))
+    (message "GPU backend not available on this system"))
+   ((not (gpu-frame-enabled-p))
+    (message "GPU backend does not draw this frame"))
+   (t (let ((status (gpu-animation-status)))
         (message "Metal GPU: %s | Animations: %s | Cursor: %s | Scroll: %s (%.2fs)"
                  (gpu-device-name)
                  (if (cdr (assq 'animations status)) "on" "off")
                  (nth (cdr (assq 'cursor-mode status))
-                      '(block spring torpedo sonicboom ripple pixiedust hollow beam))
+                      '(block spring torpedo sonicboom ripple pixiedust hollow beam
+                         smear))
                  (nth (cdr (assq 'scroll-easing status))
                       '(none linear ease-out-quad ease-out-cubic spring ease-in-out-cubic))
                  (cdr (assq 'scroll-duration status)))))))
