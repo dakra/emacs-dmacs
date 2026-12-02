@@ -767,6 +767,7 @@ enum ns_return_frame_mode
 - (void) setColorSpace: (CGColorSpaceRef)cs;
 - (void) setDoubleBuffered: (bool)db;
 - (CGContextRef) getContext;
+- (void) releaseSurfaces;
 @end
 #endif
 
