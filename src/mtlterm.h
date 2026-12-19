@@ -342,6 +342,18 @@ extern void mtl_patch_terminal_rif (struct frame *f);
 extern id<MTLDevice>       mtl_get_device (void);
 extern id<MTLCommandQueue> mtl_get_queue  (void);
 
+/* Counters of the glyph atlas and the glyph cache, for gpu-draw-stats.  */
+struct mtl_atlas_stats
+{
+  int glyphs;           /* bitmaps in the atlas */
+  int used_height;      /* rows of the atlas in use, of MTL_ATLAS_HEIGHT */
+  int color_glyphs;     /* color glyph textures */
+  int rasterized;       /* bitmaps put into an atlas since startup */
+  int overflows;        /* atlases discarded because they were full */
+  int evictions;        /* cache entries overwritten by another glyph */
+};
+extern struct mtl_atlas_stats mtl_get_atlas_stats (void);
+
 extern void syms_of_mtlfns (void);
 
 #endif /* HAVE_MTL */
