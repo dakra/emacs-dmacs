@@ -54,6 +54,7 @@
 (declare-function gpu-trail-length "mtlfns.m" (length))
 (declare-function gpu-animations "mtlfns.m" (&optional enable))
 (declare-function gpu-animation-status "mtlfns.m" ())
+(declare-function gpu-draw-stats "mtlfns.m" ())
 
 (defgroup gpu nil
   "Metal GPU display backend for GNU Emacs on macOS."
@@ -258,13 +259,18 @@ The NS backend still handles events, menus, and scrollbars."
     (message "GPU backend not available on this system"))
    ((not (gpu-frame-enabled-p))
     (message "GPU backend does not draw this frame"))
-   (t (let ((status (gpu-animation-status)))
-        (message "Metal GPU: %s | Animations: %s | Cursor: %s"
+   (t (let ((status (gpu-animation-status))
+            (stats (gpu-draw-stats)))
+        (message "Metal GPU: %s | Animations: %s | Cursor: %s | \
+Atlas: %d%% full, %d overflows, %d scale resets"
                  (gpu-device-name)
                  (if (cdr (assq 'animations status)) "on" "off")
                  (nth (cdr (assq 'cursor-mode status))
                       '(block spring torpedo sonicboom ripple pixiedust hollow beam
-                         smear)))))))
+                         smear))
+                 (round (* 100 (alist-get 'atlas-fill stats)))
+                 (alist-get 'atlas-overflows stats)
+                 (alist-get 'atlas-rescales stats))))))
 
 ;;;###autoload
 (defun gpu-set-cursor (mode)
