@@ -3782,6 +3782,9 @@ void mark_image_cache (struct image_cache *);
 void image_prune_animation_caches (bool);
 bool valid_image_p (Lisp_Object);
 void prepare_image_for_display (struct frame *, struct image *);
+#ifdef USE_CAIRO
+void *cr_image_surface (struct frame *, struct image *);
+#endif
 ptrdiff_t lookup_image (struct frame *, Lisp_Object, int);
 Lisp_Object image_spec_value (Lisp_Object, Lisp_Object, bool *);
 
