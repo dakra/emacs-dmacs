@@ -344,7 +344,7 @@ cr_create_surface_from_pix_containers (Emacs_Pix_Container pimg,
 }
 
 static void
-cr_put_image_to_cr_data (struct frame *f, struct image *img)
+cr_put_image_to_cr_data (struct image *img)
 {
   cairo_pattern_t *pattern = NULL;
   cairo_surface_t *surface = cr_create_surface_from_pix_containers (img->pixmap,
@@ -364,12 +364,29 @@ cr_put_image_to_cr_data (struct frame *f, struct image *img)
 	}
 
       cairo_surface_destroy (surface);
-      surface = NULL;
     }
 
-  bool is_canvas = EQ (image_spec_value (img->spec, QCtype, NULL), Qcanvas);
+  if (img->cr_surface)
+    {
+      cairo_surface_destroy (img->cr_surface);
+      img->cr_surface = NULL;
+    }
 
-  if (pattern && !is_canvas)
+  img->cr_data = pattern;
+}
+
+/* Return the surface from which `x_cr_draw_image' and `pgtk_cr_draw_image'
+   draw IMG on F, or NULL to draw its pattern.  Make the surface when it is
+   first needed: the GPU backend does without it.  */
+
+void *
+cr_image_surface (struct frame *f, struct image *img)
+{
+  cairo_pattern_t *pattern = img->cr_data;
+  cairo_surface_t *surface = img->cr_surface;
+
+  /* Canvas images draw from their pattern.  */
+  if (!surface && !img->refresh)
     {
       cairo_pattern_get_surface (pattern, &surface);
 
@@ -403,15 +420,10 @@ cr_put_image_to_cr_data (struct frame *f, struct image *img)
 	  cairo_paint (cr);
 	  cairo_destroy (cr);
 	}
+      img->cr_surface = surface;
     }
 
-  if (img->cr_surface)
-    {
-      cairo_surface_destroy (img->cr_surface);
-    }
-
-  img->cr_data = pattern;
-  img->cr_surface = surface;
+  return surface;
 }
 
 #endif	/* USE_CAIRO */
@@ -1925,7 +1937,7 @@ prepare_image_for_display (struct frame *f, struct image *img)
 	     we have img->pixmap->data/img->mask->data.  */
 	  IMAGE_BACKGROUND (img, f, img->pixmap);
 	  IMAGE_BACKGROUND_TRANSPARENT (img, f, img->mask);
-	  cr_put_image_to_cr_data (f, img);
+	  cr_put_image_to_cr_data (img);
 	  if (img->cr_data == NULL)
 	    {
 	      img->load_failed_p = 1;
