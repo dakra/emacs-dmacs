@@ -21762,10 +21762,13 @@ try_window (Lisp_Object window, struct text_pos pos, int flags)
   it.glyph_row->reversed_p = false;
 
   /* Display all lines of W.  */
+  int partial_height = 0;
+  bool ends_at_zv_p = false;
   while (it.current_y < it.last_visible_y)
     {
       int last_row_scale = it.w->nrows_scale_factor;
       int last_col_scale = it.w->ncols_scale_factor;
+      int row_y = it.current_y;
       if (display_line (&it, cursor_vpos))
 	last_text_row = it.glyph_row - 1;
       if (f->fonts_changed
@@ -21775,16 +21778,23 @@ try_window (Lisp_Object window, struct text_pos pos, int flags)
 	       && last_row_scale == it.w->nrows_scale_factor
 	       && last_col_scale == it.w->ncols_scale_factor))
 	return 0;
+      /* The visible height of a partly visible last line.  The empty
+	 rows below the end of the buffer don't count.  */
+      if (!ends_at_zv_p)
+	{
+	  if (it.current_y > it.last_visible_y
+	      /* See partial_line_height.  */
+	      && !(current_buffer->long_line_optimizations_p
+		   && it.line_wrap == TRUNCATE))
+	    partial_height = it.last_visible_y - row_y;
+	  ends_at_zv_p = it.glyph_row[-1].ends_at_zv_p;
+	}
     }
-
-  /* Save the character position of 'it' before we call
-     'start_display' again.  */
-  ptrdiff_t it_charpos = IT_CHARPOS (it);
 
   /* If we didn't find a glyph to place the cursor inside display_line...  */
   if (w->cursor.vpos < 0
       /* ...and point is definitely within the text we scanned... */
-      && CHARPOS (pos) <= PT && PT <= it_charpos
+      && CHARPOS (pos) <= PT && PT <= IT_CHARPOS (it)
       /* ...but we cannot find a glyph whose position is at point... */
       && !row_containing_pos (w, PT, w->desired_matrix->rows, NULL, 0))
     /* ...and point is in invisible text, try looking for the glyph row
@@ -21810,16 +21820,16 @@ try_window (Lisp_Object window, struct text_pos pos, int flags)
 	top_scroll_margin += CURRENT_HEADER_LINE_HEIGHT (w);
       if (window_wants_tab_line (w))
 	top_scroll_margin += CURRENT_TAB_LINE_HEIGHT (w);
-      start_display (&it, w, pos);
 
-      if ((w->cursor.y >= 0
-	   && w->cursor.y < top_scroll_margin
-	   && CHARPOS (pos) > BEGV)
-	  /* rms: considering make_cursor_line_fully_visible_p here
-	     seems to give wrong results.  We don't want to recenter
-	     when the last line is partly visible, we want to allow
-	     that case to be handled in the usual way.  */
-	  || w->cursor.y > (it.last_visible_y - partial_line_height (&it)
+      bool cursor_in_margin = (w->cursor.y >= 0
+			       && w->cursor.y < top_scroll_margin
+			       && CHARPOS (pos) > BEGV);
+      /* rms: considering make_cursor_line_fully_visible_p here
+	 seems to give wrong results.  We don't want to recenter
+	 when the last line is partly visible, we want to allow
+	 that case to be handled in the usual way.  */
+      if (cursor_in_margin
+	  || w->cursor.y > (it.last_visible_y - partial_height
 			    - bot_scroll_margin - 1))
 	{
 	  w->cursor.vpos = -1;
@@ -21829,7 +21839,7 @@ try_window (Lisp_Object window, struct text_pos pos, int flags)
     }
 
   /* If bottom moved off end of frame, change mode line percentage.  */
-  if (w->window_end_pos <= 0 && Z != it_charpos)
+  if (w->window_end_pos <= 0 && Z != IT_CHARPOS (it))
     w->update_mode_line = true;
 
   /* Set window_end_pos to the offset of the last character displayed
