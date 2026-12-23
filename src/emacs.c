@@ -3086,6 +3086,10 @@ killed.  */
 		 : XFIXNUM (arg) & INT_MAX);
   else
     exit_code = EXIT_SUCCESS;
+#ifdef HAVE_GFX_GL
+  if (!gl_comp_stop (2))
+    _exit (exit_code);
+#endif
   exit (exit_code);
 }
 
