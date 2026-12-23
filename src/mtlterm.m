@@ -1155,6 +1155,25 @@ mtl_latency_finish (struct mtl_latency_pending *p)
    @implementation MtlVideoPlayer (inline video)
    ----------------------------------------------------------------------- */
 
+/* Return the value of the property `orientation' of a player of TRACK,
+   which can be nil.  The pictures of a phone that was held upright, for
+   example, are stored lying on their side.  */
+static CGAffineTransform
+mtl_video_orientation (AVAssetTrack *track)
+{
+  CGSize size = track.naturalSize;
+  if (!(size.width > 0 && size.height > 0))
+    return CGAffineTransformIdentity;
+  CGAffineTransform turn = track.preferredTransform;
+  CGRect r = CGRectApplyAffineTransform ((CGRect) { .size = size }, turn);
+  CGAffineTransform t
+    = CGAffineTransformMake (r.size.width, 0, 0, r.size.height,
+                             r.origin.x, r.origin.y);
+  t = CGAffineTransformConcat (t, CGAffineTransformInvert (turn));
+  return CGAffineTransformConcat
+    (t, CGAffineTransformMakeScale (1 / size.width, 1 / size.height));
+}
+
 @implementation MtlVideoPlayer
 
 /* NOTE: this file is compiled without ARC; always go through the property
@@ -1173,6 +1192,16 @@ mtl_latency_finish (struct mtl_latency_pending *p)
   self.output = [[[AVPlayerItemVideoOutput alloc]
                    initWithPixelBufferAttributes:attrs] autorelease];
   [item addOutput:self.output];
+
+  if (@available (macOS 12.0, *))
+    [item.asset loadTracksWithMediaType:AVMediaTypeVideo
+                      completionHandler:^(NSArray<AVAssetTrack *> *tracks,
+                                          NSError *error) {
+        (void) error;
+        self.orientation = mtl_video_orientation (tracks.firstObject);
+      }];
+  else
+    self.orientation = CGAffineTransformIdentity;
 
   self.player = [AVPlayer playerWithPlayerItem:item];
   self.player.actionAtItemEnd = loop ? AVPlayerActionAtItemEndNone
@@ -1207,7 +1236,8 @@ mtl_latency_finish (struct mtl_latency_pending *p)
 
 - (BOOL)hasNewFrame
 {
-  if (!self.output)
+  CGAffineTransform o = self.orientation;
+  if (!self.output || (o.a == 0 && o.b == 0))
     return NO;
   CMTime t = [self.output itemTimeForHostTime:CACurrentMediaTime ()];
   return [self.output hasNewPixelBufferForItemTime:t];
@@ -1221,7 +1251,7 @@ mtl_latency_finish (struct mtl_latency_pending *p)
   if (!self.output || !self.textureCache) return self.currentTexture;
 
   CMTime t = [self.output itemTimeForHostTime:CACurrentMediaTime ()];
-  if ([self.output hasNewPixelBufferForItemTime:t])
+  if ([self hasNewFrame])
     {
       CVPixelBufferRef pb = [self.output copyPixelBufferForItemTime:t
                                                   itemTimeForDisplay:NULL];
@@ -2223,6 +2253,14 @@ mtl_set_texture (id<MTLTexture> *slot, id<MTLTexture> texture)
             {x0,y0, 0,0,1}, {x1,y0, 1,0,1}, {x0,y1, 0,1,1},
             {x1,y0, 1,0,1}, {x1,y1, 1,1,1}, {x0,y1, 0,1,1},
           };
+          CGAffineTransform turn = vp.orientation;
+          for (int i = 0; i < 6; i++)
+            {
+              CGPoint p = CGPointApplyAffineTransform
+                (CGPointMake (verts[i].u, verts[i].v), turn);
+              verts[i].u = p.x;
+              verts[i].v = p.y;
+            }
           [enc setRenderPipelineState:g_image_pipeline];
           [enc setVertexBytes:verts length:sizeof (verts) atIndex:0];
           [enc setFragmentTexture:vtex atIndex:0];
