@@ -450,6 +450,8 @@ The window system still handles events, menus, and scroll bars."
     (gpu--update-window-flash)
     (gpu--update-child-frame-fade)
     (gpu--update-blink-fade)
+    (with-demoted-errors "GPU background image: %S"
+      (gpu--update-background-image))
     ;; Cursor effects and the animation layer.
     (when (fboundp 'gpu-cursor-mode)
       (gpu-cursor-mode (gpu--cursor-mode-number gpu-cursor-animation))
@@ -715,6 +717,55 @@ long computation appears only after it."
   (when (fboundp 'gpu-child-frame-fade)
     (with-demoted-errors "GPU child frame fade: %S"
       (gpu-child-frame-fade gpu-child-frame-fade-in))))
+
+(declare-function gpu-background-image "gfxfns.c" (file opacity))
+
+(defvar gpu--background-image-loaded nil
+  "The value of `gpu-background-image' that was loaded last.
+Nil if the file is to be loaded again.")
+
+(defun gpu--set-background-image (symbol value)
+  "Set SYMBOL to VALUE and update the background image."
+  (set-default symbol value)
+  (when (eq symbol 'gpu-background-image)
+    (setq gpu--background-image-loaded nil))
+  (gpu--update-background-image))
+
+(defcustom gpu-background-image nil
+  "Image file to show behind the text, or nil for none.
+The image is scaled to fill the frame and stays in place when text
+scrolls.  It shows through the default background and the fringes, as
+strongly as `gpu-background-image-opacity' says; other background colors,
+such as those of the mode line and the region, cover it.  Child frames do
+not show it.
+
+While there is an image, the frame parameter `alpha-background' has no
+effect except in child frames, and on X11 child frames do not fade in."
+  :type '(choice (const :tag "None" nil) file)
+  :initialize #'custom-initialize-default
+  :set #'gpu--set-background-image
+  :group 'gpu)
+
+(defcustom gpu-background-image-opacity 0.3
+  "How strongly the background image covers the background color.
+A number above 0.0 and at most 1.0, which shows the image as it is.  See
+`gpu-background-image'."
+  :type 'number
+  :initialize #'custom-initialize-default
+  :set #'gpu--set-background-image
+  :group 'gpu)
+
+(defun gpu--update-background-image ()
+  "Apply the background image options.
+Signal an error if the image cannot be loaded.  Do nothing if no frame
+uses the backend; `gpu-enable' loads the image for the first one."
+  (when (and (fboundp 'gpu-background-image)
+             (seq-some #'gpu-frame-enabled-p (frame-list)))
+    (unless (and gpu-background-image
+                 (equal gpu-background-image gpu--background-image-loaded)
+                 (gpu-background-image t gpu-background-image-opacity))
+      (gpu-background-image gpu-background-image gpu-background-image-opacity)
+      (setq gpu--background-image-loaded gpu-background-image))))
 
 (defcustom gpu-builtin-box-drawing t
   "Whether the GPU backend draws box-drawing characters itself.

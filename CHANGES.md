@@ -21,6 +21,9 @@ branch `dmacs`.
   effect of a cursor move, on macOS and on GNU/Linux.
 - **Let the blinking cursor fade**: with `gpu-cursor-blink-fade`, the
   cursor of `blink-cursor-mode` appears and disappears gradually.
+- **Show an image behind the text**: `gpu-background-image` is a file with
+  an image that fills the frame behind the text, on macOS and on GNU/Linux.
+  `gpu-background-image-opacity` is how strongly it shows.
 - **Metal: draw a border around the selected window**:
   the selected window of the focused frame is outlined, see
   `gpu-window-border-width` and `gpu-window-border-color`.

@@ -186,14 +186,29 @@ gfx_frame_gpu_p (struct frame *f)
   return gfx_ready (f);
 }
 
+/* Does F show the background image?  A child frame does not.  */
+bool
+gfx_image_p (struct frame *f)
+{
+  return gfx_settings.image_opacity > 0 && !FRAME_PARENT_FRAME (f);
+}
+
+/* The opacity of F's background fills of KIND.  The background image
+   shows through the default background and the fringes.  */
+float
+gfx_background_opacity (struct frame *f, enum gfx_bg_kind kind)
+{
+  if (gfx_image_p (f))
+    return kind == GFX_BG_GLYPHS ? 1 : 1 - gfx_settings.image_opacity;
+  return gfx_drv->background_alpha ? gfx_drv->background_alpha (f, kind) : 1;
+}
+
 /* COLOR with F's background opacity for KIND folded into its top byte
    (see GFX_COLOR_OPACITY).  */
 static unsigned long
 gfx_bg (struct frame *f, unsigned long color, enum gfx_bg_kind kind)
 {
-  if (!gfx_drv->background_alpha)
-    return color;
-  float a = gfx_drv->background_alpha (f, kind);
+  float a = gfx_background_opacity (f, kind);
   if (a >= 1.0f)
     return color;
   unsigned long byte = lroundf (a * 255.0f);

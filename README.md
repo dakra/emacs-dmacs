@@ -13,6 +13,7 @@ fixes and speed-ups.
   when another window is selected, dimming of the others, a cross-fade when
   a window shows another buffer, and popups that fade in.
 - **Translucent backgrounds** behind opaque text, on macOS also blurred.
+- **A background image** behind the text.
 - **Videos** that play in a buffer.
 - **Box-drawing characters** that join without gaps.
 - **Shorter waits** for some commands that take seconds in GNU Emacs, see
@@ -32,6 +33,12 @@ A translucent and blurred background, and a video that keeps playing while
 Lisp is busy, on macOS:
 
 <img src="https://gist.githubusercontent.com/dakra/d27f0b0756f7968c8d5211d2f8acc844/raw/959661983a2973edbca7866b6a00e741f21f98c4/mac.webp" width="800" alt="An Emacs window whose background becomes translucent and then blurred, and a video in a buffer whose clock runs on while Emacs evaluates a Lisp function for three seconds">
+
+A background image, here with `gpu-background-image-opacity` at 0.5 and
+[NASA's photo of the Earth](https://www.nasa.gov/image-detail/fd02_for-pao/)
+from Artemis II:
+
+<img src="https://gist.githubusercontent.com/dakra/d27f0b0756f7968c8d5211d2f8acc844/raw/3e5222f338b01d375d3d436ffb6ca21f56b8c777/background-image.webp" width="800" alt="An Emacs window with Lisp code over a photo of the Earth, which the highlighted line and the mode line cover">
 
 A tree, a table and a QR code in the font Menlo with a `line-spacing` of
 0.2:
@@ -287,9 +294,18 @@ Windows and frames:
 | `gpu-child-frame-fade-in` | `0.1` | Time a child frame takes to fade in when it is shown, at most 2, nil for no fade.  On macOS the fade runs only while Emacs is idle: a child frame shown before a long computation appears after it. |
 | `gpu-buffer-transitions` | `t` | Whether the old contents fade out when a window shows another buffer. |
 | `gpu-buffer-transition-duration` | `0.15` | Time that cross-fade takes. |
+| `gpu-background-image` | `nil` | Image file to show behind the text, nil for none.  It is scaled to fill the frame and does not scroll. |
+| `gpu-background-image-opacity` | `0.3` | How strongly the image covers the background color, above 0.0. |
 
 The border, the dimming and the flash appear only in the frame that has
 the input focus.
+
+The background image shows through the default background and the fringes.
+Other background colors, such as those of the mode line and the region,
+cover it, and so does a buffer with a default background of its own.
+Child frames do not show it.  A frame with an image is opaque, whatever its
+`alpha-background` is.  On X11, child frames do not fade in while there is
+an image, and a display without an alpha channel cannot show one.
 
 Text:
 

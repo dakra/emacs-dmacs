@@ -217,6 +217,11 @@ struct gfx_driver
      GFX_CURSOR_SHADER, or have none if it is NULL.  Return NULL, or a
      message for the user in a string to xfree if SOURCE does not work.  */
   char *(*set_shader) (const char *source);
+  /* Take the picture in FILE as the background image, or have none if it is
+     NULL.  Return NULL, or a message for the user in a string to xfree if
+     that does not work, and then have none.  The driver draws the image
+     below everything else in a frame whose scene has `image' set.  */
+  char *(*set_image) (const char *file);
   /* Start or stop calling gfx_latency_note_input for key presses and
      scroll events (optional).  The driver starts by itself if
      gfx_latency_on_p when it sets gfx_drv.  */
@@ -232,7 +237,8 @@ struct gfx_driver
   void (*free_source_memory) (void *data);
 
   /* --- Translucency (optional) --- */
-  /* Opacity in [0, 1] for background fills of KIND on F.  */
+  /* Opacity in [0, 1] for background fills of KIND on F, if F does not
+     show the background image.  */
   float (*background_alpha) (struct frame *f, enum gfx_bg_kind kind);
 };
 
@@ -279,6 +285,8 @@ extern bool gfx_blank_p (struct frame *f);
 
 /* The background color of F, with its opacity (see GFX_COLOR_OPACITY).  */
 extern unsigned long gfx_background_color (struct frame *f);
+extern float gfx_background_opacity (struct frame *f, enum gfx_bg_kind kind);
+extern bool gfx_image_p (struct frame *f);
 extern bool gfx_frame_gpu_p (struct frame *f);
 
 /* While true, the window system's own functions draw all frames.  */
