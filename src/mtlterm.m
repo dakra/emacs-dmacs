@@ -40,6 +40,7 @@ Font rasterization: CoreText via macfont_get_nsctfont() (macfont.m).
 #import <QuartzCore/QuartzCore.h>
 #import <CoreText/CoreText.h>
 #import <CoreGraphics/CoreGraphics.h>
+#import <ImageIO/ImageIO.h>
 #import <objc/runtime.h>
 #include <stdatomic.h>
 #include <pthread.h>
@@ -169,6 +170,15 @@ fragment float4 blit_fragment(BlitOut in [[stage_in]],
                                texture2d<float> tex [[texture(0)]],
                                sampler smp          [[sampler(0)]]) {
   return tex.sample(smp, in.texCoord);
+}
+
+// The background image, over the background color of the frame
+fragment float4 background_fragment(BlitOut in [[stage_in]],
+                                    texture2d<float> img  [[texture(0)]],
+                                    sampler smp           [[sampler(0)]],
+                                    constant float4 &back [[buffer(0)]]) {
+  float4 c = img.sample(smp, in.texCoord);
+  return c + back * (1.0 - c.a);
 }
 
 // Inline image — sample RGBA texture and output directly with alpha
@@ -331,6 +341,10 @@ static id<MTLRenderPipelineState> g_image_pipeline    = nil;
 static id<MTLRenderPipelineState> g_canvas_pipeline   = nil;
 static id<MTLRenderPipelineState> g_snapshot_pipeline = nil;
 
+/* The background image, or nil.  Guarded by the compositor lock.  */
+static id<MTLTexture>             g_background_image = nil;
+static id<MTLRenderPipelineState> g_background_pipeline = nil;
+
 /* -----------------------------------------------------------------------
    Color utilities
    ----------------------------------------------------------------------- */
@@ -424,7 +438,8 @@ mtl_sync_translucency (MtlFrameData *fd)
   if (!f)
     return;
 
-  double alpha = f->alpha_background;
+  /* A frame with a background image is opaque.  */
+  double alpha = gfx_image_p (f) ? 1 : f->alpha_background;
   fd.bgAlpha = alpha < 0 ? 0.0f : alpha < 1 ? (float) alpha : 1.0f;
   fd.bgKinds = fd.bgAlpha < 1.0f ? mtl_alpha_kinds (f) : 0;
   BOOL clear = fd.bgKinds != 0;
@@ -517,10 +532,12 @@ mtl_global_setup (void)
 
   mtl_atlas_reset ();           /* create the glyph atlas */
 
-  /* Linear sampler: for glyph atlas (sub-pixel accuracy) */
+  /* Linear sampler: for glyph atlas (sub-pixel accuracy) and background
+     image, which has mipmaps */
   MTLSamplerDescriptor *sd = [[MTLSamplerDescriptor alloc] init];
   sd.minFilter = MTLSamplerMinMagFilterLinear;
   sd.magFilter = MTLSamplerMinMagFilterLinear;
+  sd.mipFilter = MTLSamplerMipFilterLinear;
   g_sampler = [g_device newSamplerStateWithDescriptor:sd];
 
   /* Nearest sampler: for screen blit (pixel-perfect, no blur) */
@@ -608,6 +625,16 @@ mtl_global_setup (void)
 
     g_blit_pipeline = [g_device newRenderPipelineStateWithDescriptor:pd error:&err];
     if (!g_blit_pipeline) NSLog(@"emacs-mtl: blit pipeline error: %@", err);
+
+    /* The background image goes below what is there.  */
+    pd.fragmentFunction = [g_library newFunctionWithName:@"background_fragment"];
+    pd.colorAttachments[0].blendingEnabled = YES;
+    pd.colorAttachments[0].sourceRGBBlendFactor      = MTLBlendFactorOneMinusDestinationAlpha;
+    pd.colorAttachments[0].destinationRGBBlendFactor = MTLBlendFactorOne;
+    pd.colorAttachments[0].sourceAlphaBlendFactor    = MTLBlendFactorOneMinusDestinationAlpha;
+    pd.colorAttachments[0].destinationAlphaBlendFactor = MTLBlendFactorOne;
+    g_background_pipeline = [g_device newRenderPipelineStateWithDescriptor:pd error:&err];
+    if (!g_background_pipeline) NSLog(@"emacs-mtl: background pipeline error: %@", err);
   }
 
   /* Image pipeline (RGBA textures, alpha blending) */
@@ -1417,6 +1444,34 @@ mtl_scissor (NSRect rect, NSSize size, id<MTLTexture> target)
   return (MTLScissorRect) { x0, y0, x1 - x0, y1 - y0 };
 }
 
+/* Draw the background image with ENC below what was drawn to its target,
+   which shows a frame of SIZE with the background COLOR.  The compositor
+   lock is held.  */
+static void
+mtl_draw_background_image (id<MTLRenderCommandEncoder> enc, NSSize size,
+                           unsigned long color)
+{
+  if (!g_background_image || size.width < 1 || size.height < 1)
+    return;
+  struct gfx_rect r = gfx_cover (g_background_image.width,
+                                 g_background_image.height,
+                                 size.width, size.height);
+  float u0 = (float) -r.x / r.width, u1 = u0 + size.width / r.width;
+  float v0 = (float) -r.y / r.height, v1 = v0 + size.height / r.height;
+  float verts[4][4] = {
+    { -1, 1, u0, v0 }, { 1, 1, u1, v0 }, { -1, -1, u0, v1 }, { 1, -1, u1, v1 }
+  };
+  float back[4] = { 0, 0, 0, 1 };
+  unpack_color (color, &back[0], &back[1], &back[2]);
+  [enc setRenderPipelineState:g_background_pipeline];
+  [enc setVertexBytes:verts length:sizeof verts atIndex:0];
+  [enc setFragmentBytes:back length:sizeof back atIndex:0];
+  [enc setFragmentTexture:g_background_image atIndex:0];
+  [enc setFragmentSamplerState:g_sampler atIndex:0];
+  [enc drawPrimitives:MTLPrimitiveTypeTriangleStrip
+          vertexStart:0 vertexCount:4];
+}
+
 /* A texture of PICTURE of S, which reads the memory of the source.  */
 static id<MTLTexture>
 mtl_picture_texture (struct gfx_source *s,
@@ -1622,7 +1677,7 @@ mtl_draw_canvases (struct gfx_comp *c, id<MTLRenderCommandEncoder> enc,
   MTLRenderPassDescriptor *rpd = [MTLRenderPassDescriptor renderPassDescriptor];
   rpd.colorAttachments[0].texture     = self.staticTexture;
   rpd.colorAttachments[0].loadAction  = clear ? MTLLoadActionClear : MTLLoadActionLoad;
-  double a = f ? mtl_background_alpha (f, GFX_BG_DEFAULT) : 1.0;
+  double a = f ? gfx_background_opacity (f, GFX_BG_DEFAULT) : 1.0;
   rpd.colorAttachments[0].clearColor  = MTLClearColorMake (r * a, g * a, b * a, a);
   rpd.colorAttachments[0].storeAction = MTLStoreActionStore;
 
@@ -2273,7 +2328,7 @@ mtl_set_texture (id<MTLTexture> *slot, id<MTLTexture> texture)
     {
       /* The triangles, texture and coordinates of the blit are still
          set.  */
-      shader.min_alpha = self.metalLayer.opaque;
+      shader.min_alpha = self.metalLayer.opaque && !comp.scene.image;
       [enc setScissorRect:(MTLScissorRect) { area.x, area.y,
                                              area.width, area.height }];
       [enc setRenderPipelineState:g_shader_pipeline];
@@ -2354,6 +2409,8 @@ mtl_set_texture (id<MTLTexture> *slot, id<MTLTexture> texture)
                                    .snapshot = sceneSnapshot };
   gfx_comp_draw (&comp, now, mtl_draw_overlay, &overlays);
   mtl_flush_overlays (&overlays);
+  if (comp.scene.image)
+    mtl_draw_background_image (enc, sz, comp.scene.background);
 
   [enc endEncoding];
   [cmd presentDrawable:drawable];
@@ -3258,6 +3315,76 @@ mtl_shader_pipeline (const char *source, NSError **err)
   return [g_device newRenderPipelineStateWithDescriptor:pd error:err];
 }
 
+/* A new texture with the picture in FILE, or nil.  */
+static id<MTLTexture>
+mtl_load_background_image (const char *file)
+{
+  NSURL *url = [NSURL fileURLWithFileSystemRepresentation:file
+                                              isDirectory:NO
+                                            relativeToURL:nil];
+  CGImageSourceRef source = CGImageSourceCreateWithURL ((CFURLRef) url, NULL);
+  if (!source)
+    return nil;
+  /* This turns a photo the right way up.  */
+  NSDictionary *options = @{
+    (id) kCGImageSourceCreateThumbnailFromImageAlways: @YES,
+    (id) kCGImageSourceCreateThumbnailWithTransform: @YES,
+    (id) kCGImageSourceThumbnailMaxPixelSize: @(GFX_IMAGE_MAX)
+  };
+  CGImageRef image
+    = CGImageSourceCreateThumbnailAtIndex (source, 0,
+                                           (CFDictionaryRef) options);
+  CFRelease (source);
+  if (!image)
+    return nil;
+
+  size_t w = CGImageGetWidth (image), h = CGImageGetHeight (image);
+  CGColorSpaceRef cs = CGColorSpaceCreateDeviceRGB ();
+  CGContextRef ctx = CGBitmapContextCreate (NULL, w, h, 8, w * 4, cs,
+    (CGBitmapInfo)(kCGImageAlphaPremultipliedFirst | kCGBitmapByteOrder32Little));
+  CGColorSpaceRelease (cs);
+  id<MTLTexture> tex = nil;
+  if (ctx)
+    {
+      CGContextDrawImage (ctx, CGRectMake (0, 0, w, h), image);
+      MTLTextureDescriptor *td = [MTLTextureDescriptor
+        texture2DDescriptorWithPixelFormat:MTLPixelFormatBGRA8Unorm
+                                     width:w height:h mipmapped:YES];
+      td.usage = MTLTextureUsageShaderRead;
+      td.storageMode = MTLStorageModeShared;
+      tex = [g_device newTextureWithDescriptor:td];
+      [tex replaceRegion:MTLRegionMake2D (0, 0, w, h) mipmapLevel:0
+               withBytes:CGBitmapContextGetData (ctx) bytesPerRow:w * 4];
+      CGContextRelease (ctx);
+    }
+  CGImageRelease (image);
+  if (tex.mipmapLevelCount > 1)
+    {
+      id<MTLCommandBuffer> cmd = [g_queue commandBuffer];
+      id<MTLBlitCommandEncoder> blit = [cmd blitCommandEncoder];
+      [blit generateMipmapsForTexture:tex];
+      [blit endEncoding];
+      [cmd commit];
+    }
+  return tex;
+}
+
+static char *
+mtl_drv_set_image (const char *file)
+{
+  id<MTLTexture> image = nil;
+  if (file)
+    @autoreleasepool
+      {
+        image = mtl_load_background_image (file);
+      }
+  gfx_comp_lock ();
+  [g_background_image release];
+  g_background_image = image;
+  gfx_comp_unlock ();
+  return file && !image ? xstrdup ("Not a readable image file") : NULL;
+}
+
 static char *
 mtl_drv_set_shader (const char *source)
 {
@@ -3326,6 +3453,7 @@ static struct gfx_driver mtl_gfx_driver =
   .focus_frame          = mtl_drv_focus_frame,
   .take_snapshot        = mtl_drv_take_snapshot,
   .set_shader           = mtl_drv_set_shader,
+  .set_image            = mtl_drv_set_image,
   .watch_input          = mtl_drv_watch_input,
   .background_alpha     = mtl_background_alpha,
   .wake                 = mtl_drv_wake,

@@ -1001,6 +1001,8 @@ x_set_parent_frame (struct frame *f, Lisp_Object new_value, Lisp_Object old_valu
       unblock_input ();
 
       fset_parent_frame (f, new_value);
+      /* Only a frame without a parent shows `gpu-background-image'.  */
+      SET_FRAME_GARBAGED (f);
     }
 }
 

@@ -629,10 +629,11 @@ gfx_comp_publish (struct gfx_comp *c, struct frame *f)
   if (s->fade_duration > 0
       && gfx_drv->now () >= s->fade_start + s->fade_duration)
     s->fade_duration = 0;
+  s->background = gfx_drv->frame_background (f);
+  s->image = gfx_image_p (f);
   s->dim = gfx_settings.window_dim;
   s->dim_color = (gfx_settings.window_dim_color >= 0
-		  ? gfx_settings.window_dim_color
-		  : gfx_drv->frame_background (f));
+		  ? gfx_settings.window_dim_color : s->background);
   if (s->flash_duration > 0)
     s->flash_color = gfx_drv->frame_foreground (f);
   if (gfx_settings.cursor_mode == GFX_CURSOR_SHADER)
@@ -642,7 +643,6 @@ gfx_comp_publish (struct gfx_comp *c, struct frame *f)
 	s->focus_time = gfx_drv->now ();
       s->focused = focused;
       s->foreground = gfx_drv->frame_foreground (f);
-      s->background = gfx_drv->frame_background (f);
     }
 
   double draw = c->scene.latency_draw, input = c->scene.latency_input;
@@ -714,6 +714,15 @@ gfx_comp_step (struct gfx_comp *c, double now)
   c->animator.opacity = ((c->scene.fade_shown ? old : 0)
 			 + (c->animator.hidden ? 0 : 1 - old));
   return why;
+}
+
+struct gfx_rect
+gfx_cover (int image_width, int image_height, int width, int height)
+{
+  double scale = max ((double) width / image_width,
+		      (double) height / image_height);
+  int w = ceil (image_width * scale), h = ceil (image_height * scale);
+  return (struct gfx_rect) { (width - w) / 2, (height - h) / 2, w, h };
 }
 
 static void

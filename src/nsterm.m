@@ -2073,6 +2073,9 @@ ns_set_parent_frame (struct frame *f, Lisp_Object new_value, Lisp_Object old_val
       error ("Invalid specification of `parent-frame'");
     }
 
+  /* Only a frame without a parent shows `gpu-background-image'.  */
+  if (p != FRAME_PARENT_FRAME (f))
+    SET_FRAME_GARBAGED (f);
   fset_parent_frame (f, new_value);
 
   block_input ();
