@@ -95,6 +95,9 @@ struct gfx_settings
   /* The seconds that a child frame takes to fade in when it is shown, 0
      for no fade.  */
   double child_fade;
+
+  /* The opacity of the background image, 0 while the driver has none.  */
+  float image_opacity;
 };
 extern struct gfx_settings gfx_settings;
 
@@ -149,9 +152,14 @@ struct gfx_scene
 
   struct gfx_cursor cursor;
 
-  /* For the shader: the colors of the frame, whether it has the input
-     focus, and since when.  */
-  unsigned long foreground, background;
+  /* The frame's background color, and whether the background image shows
+     through the render target.  */
+  unsigned long background;
+  bool image;
+
+  /* For the shader: the foreground color of the frame, whether it has the
+     input focus, and since when.  */
+  unsigned long foreground;
   bool focused;
   double focus_time;
 
@@ -377,6 +385,15 @@ extern void gfx_comp_draw (struct gfx_comp *c, double now,
 			   void (*draw) (void *data,
 					 const struct gfx_quad *quad),
 			   void *data);
+
+/* The longest side of the background image in pixels.  The driver scales a
+   larger one down when it loads it.  */
+enum { GFX_IMAGE_MAX = 4096 };
+
+/* Return the place of an image of IMAGE_WIDTH x IMAGE_HEIGHT that is scaled
+   to cover an area of WIDTH x HEIGHT at the origin and centered in it.  */
+extern struct gfx_rect gfx_cover (int image_width, int image_height,
+				  int width, int height);
 
 /* The uniform block of the shader in the layout std140.  The other half of
    it is gpu--shader-prefix in gpu.el.  Lengths are in device pixels with y

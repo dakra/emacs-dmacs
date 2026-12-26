@@ -26,6 +26,7 @@ along with GNU Emacs.  If not, see <https://www.gnu.org/licenses/>.  */
 #include "dispextern.h"
 #include "frame.h"
 #include "blockinput.h"
+#include "coding.h"
 #include "termhooks.h"
 
 #include "gfxcanvas.h"
@@ -334,6 +335,60 @@ once.  */)
   return seconds;
 }
 
+DEFUN ("gpu-background-image", Fgpu_background_image, Sgpu_background_image,
+       2, 2, 0,
+       doc: /* Show the image in FILE behind the text of all frames.
+FILE is the name of an image file, nil for no image, or t for the image
+that was loaded last.  OPACITY is a number above 0.0 and at most 1.0; the
+background color of the frame covers the image with the rest.  Child
+frames do not show the image.
+Return t if the frames show an image now.  Return nil if not, as when no
+frame uses the GPU backend or FILE is t and no image is loaded.  Signal
+an error if FILE cannot be loaded.  */)
+  (Lisp_Object file, Lisp_Object opacity)
+{
+  double d = 0;
+  if (!NILP (file))
+    {
+      CHECK_NUMBER (opacity);
+      d = XFLOATINT (opacity);
+      if (! (d > 0.0 && d <= 1.0))
+	error ("gpu-background-image: OPACITY must be above 0 and at most 1");
+    }
+  if (!gfx_drv || !gfx_drv->set_image)
+    return Qnil;
+  if (gfx_settings.image_opacity == 0 && (NILP (file) || EQ (file, Qt)))
+    return Qnil;
+
+  if (EQ (file, Qt))
+    {
+      if (gfx_settings.image_opacity == (float) d)
+	return Qt;
+    }
+  else
+    {
+      if (!NILP (file))
+	{
+	  CHECK_STRING (file);
+	  file = ENCODE_FILE (Fexpand_file_name (file, Qnil));
+	}
+      block_input ();
+      char *message = gfx_drv->set_image (NILP (file) ? NULL : SSDATA (file));
+      unblock_input ();
+      if (message)
+	{
+	  gfx_settings.image_opacity = 0;
+	  gfx_garbage_frames ();
+	  Lisp_Object text = build_string (message);
+	  xfree (message);
+	  xsignal2 (Qerror, build_string ("Cannot load the image"), text);
+	}
+    }
+  gfx_settings.image_opacity = d;
+  gfx_garbage_frames ();
+  return d > 0 ? Qt : Qnil;
+}
+
 DEFUN ("gpu-transition-start", Fgpu_transition_start, Sgpu_transition_start,
        1, 2, 0,
        doc: /* Crossfade the current frame content over the next redraw.
@@ -524,6 +579,7 @@ syms_of_gfxfns (void)
   defsubr (&Sgpu_window_dim);
   defsubr (&Sgpu_window_flash);
   defsubr (&Sgpu_child_frame_fade);
+  defsubr (&Sgpu_background_image);
   defsubr (&Sgpu_transition_start);
   defsubr (&Sgpu_fade_cursor);
   defsubr (&Sgpu_transition_active_p);
