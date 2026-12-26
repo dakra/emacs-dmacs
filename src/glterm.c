@@ -539,15 +539,26 @@ void main ()\n\
     }\n\
 }\n";
 
-/* Return the opacity of the background of F, between 0 and 1.  */
+/* Return whether the windows of the display of F can have translucent
+   parts.  */
+static bool
+gl_window_alpha_p (Display_Info *dpyinfo)
+{
+#ifndef HAVE_PGTK
+  if (!dpyinfo->alpha_bits)
+    return false;
+#endif
+  return gl_translucent_p;
+}
+
+/* Return the opacity of the window of F where it shows the background,
+   between 0 and 1.  A frame with a background image is opaque.  */
 static float
 gl_background_alpha (struct frame *f)
 {
-#ifndef HAVE_PGTK
-  if (!FRAME_DISPLAY_INFO (f)->alpha_bits)
+  if (gfx_image_p (f) || !gl_window_alpha_p (FRAME_DISPLAY_INFO (f)))
     return 1;
-#endif
-  return gl_translucent_p ? fmin (fmax (f->alpha_background, 0), 1) : 1;
+  return fmin (fmax (f->alpha_background, 0), 1);
 }
 
 /* Draw over what is there from now on.  If TRANSLUCENT, some of that or of
@@ -585,7 +596,8 @@ gl_flush (void)
 {
   if (gl_quad_count == 0)
     return;
-  gl_blend_over (gl_background_alpha (gl_cycle_frame->f) < 1);
+  gl_blend_over (gfx_background_opacity (gl_cycle_frame->f, GFX_BG_DEFAULT)
+		 < 1);
   gl_draw_quads ();
 }
 
@@ -1682,6 +1694,13 @@ enum { GL_MAX_OVERLAY_VERTICES = 6 * 4096 };
 static struct gl_overlay_vertex gl_overlays[GL_MAX_OVERLAY_VERTICES];
 static int gl_overlay_count;
 
+/* The background image, or 0, and its size.  Replaced like
+   gl_shader_program below.  Its quad and one in the background color are
+   the first of gl_overlays if the frame shows it, but they are drawn last,
+   below everything else.  */
+static GLuint gl_background_image;
+static int gl_image_width, gl_image_height;
+
 /* The callback of gfx_comp_draw for the frame DATA.  */
 static void
 gl_add_overlay (void *data, const struct gfx_quad *quad)
@@ -1733,6 +1752,32 @@ gl_add_picture (struct gl_frame *g, int kind, const struct gfx_rect *whole,
 		    .x = { x0, x1, x1, x0 }, .y = { y0, y0, y1, y1 },
 		    .r = whole->x, .g = whole->y, .b = whole->width,
 		    .a = whole->height });
+}
+
+/* Add the quads of the background image for G, a frame without a
+   parent.  */
+static void
+gl_add_background_image (struct gl_frame *g)
+{
+  if (gl_background_image)
+    {
+      struct gfx_rect frame = { 0, 0, ceil ((double) g->width / g->scale),
+				ceil ((double) g->height / g->scale) };
+      struct gfx_rect whole = gfx_cover (gl_image_width, gl_image_height,
+					 frame.width, frame.height);
+      gl_add_picture (g, GL_QUAD_CANVAS, &whole, &frame);
+    }
+
+  /* This one shows through the image.  It also covers what the window has
+     outside of the frame while it is being resized.  */
+  unsigned long color = g->comp.scene.background;
+  float size = 2 * gl_max_texture_size;
+  gl_add_overlay (g, &(struct gfx_quad)
+		  { .kind = GFX_QUAD_COLOR,
+		    .x = { 0, size, size, 0 }, .y = { 0, 0, size, size },
+		    .r = (color >> 16 & 0xFF) / 255.0f,
+		    .g = (color >> 8 & 0xFF) / 255.0f,
+		    .b = (color & 0xFF) / 255.0f, .a = 1 });
 }
 
 static const char gl_overlay_vertex_shader[] = "#version 300 es\n\
@@ -2022,6 +2067,15 @@ gl_draw_overlays (struct gl_frame *g, int width, int height)
       glDeleteTextures (1, &video);
     }
   glDisable (GL_SCISSOR_TEST);
+  if (g->overlay_start > 0)
+    {
+      glUniform2i (gl_origin, 0, 0);
+      glActiveTexture (GL_TEXTURE2);
+      glBindTexture (GL_TEXTURE_2D, gl_background_image);
+      glBlendFunc (GL_ONE_MINUS_DST_ALPHA, GL_ONE);
+      glDrawArrays (GL_TRIANGLES, 0, g->overlay_start);
+      glBindTexture (GL_TEXTURE_2D, 0);
+    }
   /* A texture that the other context deletes stays as long as it is
      bound here.  */
   glActiveTexture (GL_TEXTURE1);
@@ -2105,6 +2159,9 @@ gl_comp_present (struct gl_frame *g, GLuint fbo)
   g->animated = !gl_comp_drawn_p (g);
 #endif
   gl_overlay_count = 0;
+  bool image = g->comp.scene.image;
+  if (image)
+    gl_add_background_image (g);
   for (struct gl_frame *l = g; l; l = l->place.above)
     {
       sample.reasons |= gfx_comp_step (&l->comp, now);
@@ -2204,7 +2261,7 @@ gl_comp_present (struct gl_frame *g, GLuint fbo)
       callback = wl_surface_frame (g->wl_surface);
       wl_callback_add_listener (callback, &listener, g);
       wl_surface_set_buffer_scale (g->wl_surface, scale);
-      bool opaque = background[3] == 0xFF;
+      bool opaque = background[3] == 0xFF || image;
       if (opaque != g->opaque)
 	wl_surface_set_opaque_region (g->wl_surface,
 				      opaque ? gl_everything : NULL);
@@ -3154,6 +3211,8 @@ gl_shutdown (void)
   gl_current_p = false;
   gl_shader_program = 0;
   gfx_settings.shader_duration = 0;
+  gl_background_image = 0;
+  gfx_settings.image_opacity = 0;
   gl_scratch_texture = gl_scratch_fbo = 0;
   gl_scratch_width = gl_scratch_height = 0;
   if (gl_recover_source)
@@ -3329,9 +3388,10 @@ gl_start_fade_in (struct gl_frame *g)
 #else
   struct frame *f = g->f, *parent = FRAME_PARENT_FRAME (f);
   struct gl_frame *p = parent ? gl_frame (parent) : NULL;
-  if (!p || !p->texture)
+  /* The snapshot would not have the background image, nor another child
+     frame below F.  */
+  if (!p || !p->texture || gfx_image_p (parent))
     return;
-  /* The snapshot would not have another child frame below F.  */
   for (struct gl_frame *l = gl_frames; l; l = l->next)
     if (l != g && FRAME_PARENT_FRAME (l->f) == parent
 	&& FRAME_VISIBLE_P (l->f)
@@ -3849,8 +3909,9 @@ gl_drv_draw_stipple (struct frame *f, ptrdiff_t stipple, int x, int y,
   struct gl_glyph *e = gl_stipple_tile (f, stipple, g->scale);
   if (!e || e->g.width <= 0)
     return;
-  /* As opaque as the background.  */
-  color = (color & 0xFFFFFF) | (gfx_background_color (f) & 0xFF000000);
+  /* As opaque as the background of a translucent frame.  */
+  if (!gfx_image_p (f))
+    color = (color & 0xFFFFFF) | (gfx_background_color (f) & 0xFF000000);
   struct gl_box clip = g->clip;
   struct gl_box box = gl_scaled_box (g, x, y, width, height);
   g->clip = (struct gl_box) { max (clip.x0, box.x0), max (clip.y0, box.y0),
@@ -4047,6 +4108,95 @@ gl_drv_set_shader (const char *source)
   return message;
 }
 
+/* Return a new texture with the picture in FILE and store its size in *WIDTH
+   and *HEIGHT, or return 0 and set *MESSAGE to a string to xfree.  */
+static GLuint
+gl_load_background_image (const char *file, int *width, int *height,
+			  char **message)
+{
+  GError *err = NULL;
+  GdkPixbuf *stored = gdk_pixbuf_new_from_file (file, &err);
+  if (!stored)
+    {
+      *message = xstrdup (err->message);
+      g_error_free (err);
+      return 0;
+    }
+  /* This turns a photo the right way up.  */
+  GdkPixbuf *pixbuf = gdk_pixbuf_apply_embedded_orientation (stored);
+  g_object_unref (stored);
+  int w = gdk_pixbuf_get_width (pixbuf), h = gdk_pixbuf_get_height (pixbuf);
+  double scale = min (1, ((double) min (GFX_IMAGE_MAX, gl_max_texture_size)
+			  / max (w, h)));
+  *width = max (1, lrint (w * scale));
+  *height = max (1, lrint (h * scale));
+  cairo_surface_t *surface
+    = cairo_image_surface_create (CAIRO_FORMAT_ARGB32, *width, *height);
+  cairo_t *cr = cairo_create (surface);
+  cairo_scale (cr, (double) *width / w, (double) *height / h);
+  gdk_cairo_set_source_pixbuf (cr, pixbuf, 0, 0);
+  /* The edges would become translucent otherwise.  */
+  cairo_pattern_set_extend (cairo_get_source (cr), CAIRO_EXTEND_PAD);
+  cairo_paint (cr);
+  cairo_status_t status = cairo_status (cr);
+  cairo_destroy (cr);
+  g_object_unref (pixbuf);
+  cairo_surface_flush (surface);
+
+  GLuint texture = 0;
+  if (status == CAIRO_STATUS_SUCCESS)
+    {
+      /* Smooth at any size, unlike the textures of gl_new_texture.  */
+      glGenTextures (1, &texture);
+      glActiveTexture (GL_TEXTURE0 + GL_UNIT_UPLOAD);
+      glBindTexture (GL_TEXTURE_2D, texture);
+      glTexStorage2D (GL_TEXTURE_2D, ilogb (max (*width, *height)) + 1,
+		      GL_RGBA8, *width, *height);
+      gl_set_scaling ();
+      glTexParameteri (GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER,
+		       GL_LINEAR_MIPMAP_LINEAR);
+      glTexParameteri (GL_TEXTURE_2D, GL_TEXTURE_SWIZZLE_R, GL_BLUE);
+      glTexParameteri (GL_TEXTURE_2D, GL_TEXTURE_SWIZZLE_B, GL_RED);
+      glPixelStorei (GL_UNPACK_ROW_LENGTH,
+		     cairo_image_surface_get_stride (surface) / 4);
+      glTexSubImage2D (GL_TEXTURE_2D, 0, 0, 0, *width, *height, GL_RGBA,
+		       GL_UNSIGNED_BYTE, cairo_image_surface_get_data (surface));
+      glGenerateMipmap (GL_TEXTURE_2D);
+    }
+  else
+    *message = xstrdup (cairo_status_to_string (status));
+  cairo_surface_destroy (surface);
+  return texture;
+}
+
+static char *
+gl_drv_set_image (const char *file)
+{
+  if (!gl_enter ())
+    return file ? xstrdup ("OpenGL is not available") : NULL;
+  char *message = NULL;
+  GLuint image = 0;
+  int width = 0, height = 0;
+  if (file && !gl_window_alpha_p (gl_dpyinfo))
+    message = xstrdup ("The display does not support translucency");
+  else if (file)
+    image = gl_load_background_image (file, &width, &height, &message);
+  /* The compositor thread uses the texture.  */
+  if (image)
+    glFinish ();
+  gfx_comp_lock ();
+  while (gl_comp_copying)
+    pthread_cond_wait (&gl_comp_cond, &gfx_comp_mutex);
+  GLuint old = gl_background_image;
+  gl_background_image = image;
+  gl_image_width = width;
+  gl_image_height = height;
+  gfx_comp_unlock ();
+  glDeleteTextures (1, &old);
+  gl_leave ();
+  return message;
+}
+
 /* Videos.  See struct gfx_video_driver for the threads that call these
    functions.  */
 
@@ -4201,6 +4351,7 @@ static struct gfx_driver gl_driver =
   .wake = gl_comp_wake,
   .free_source_memory = gl_drv_free_source_memory,
   .set_shader = gl_drv_set_shader,
+  .set_image = gl_drv_set_image,
   .video = &gl_video_driver,
 };
 
@@ -4430,7 +4581,7 @@ gl_capture_frame (struct frame *f)
   if (!g || !g->texture)
     return NULL;
   cairo_surface_t *surface
-    = cairo_image_surface_create ((gl_background_alpha (f) < 1
+    = cairo_image_surface_create ((gfx_background_opacity (f, GFX_BG_DEFAULT) < 1
 				   ? CAIRO_FORMAT_ARGB32
 				   : CAIRO_FORMAT_RGB24),
 				  g->width, g->height);
