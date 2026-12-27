@@ -441,6 +441,14 @@ branch `dmacs`.
   take a regexp in the syntax of Perl, such as `(foo|bar)\d+`.  `M-s p`
   changes to Emacs syntax and back, and with `search-pcre` set to `nil`
   Emacs syntax is the default.
+- **Read both arguments of 'query-replace' in one prompt with a preview**:
+  `M-%`, `C-M-%`, `replace-string` and `replace-regexp` show what the
+  matches will look like while you type, and the similar commands of project
+  and Xref do this for the current buffer.  In the first four, `M-s` or `M-%`
+  and a letter change how to search and replace, for example `M-% r` for a
+  regexp or `M-% SPC` for the whole buffer.  `M-% m` puts a cursor at each
+  match instead of replacing.  With `query-replace-live` set to `nil` there
+  is a prompt for each argument.
 
 ## Editing and commands
 
