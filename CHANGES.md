@@ -211,6 +211,9 @@ branch `dmacs`.
 - **Don't copy changed text when undo is disabled**:
   `translate-region` and `subst-char-in-region` do not copy the text for
   an undo list that is disabled.
+- **Keep 50 compiled regexps instead of 20**:
+  modes that use many regexps in turn compile them less often.  Fontifying
+  a C file and parsing an Org file take about a tenth of the time less.
 - **Make wide ranges faster in 'skip-chars-forward'**:
   `skip-chars-forward` with a range of many non-ASCII characters is fast
   on ASCII text.
