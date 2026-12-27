@@ -25,6 +25,7 @@ along with GNU Emacs.  If not, see <https://www.gnu.org/licenses/>.  */
 #include "coding.h"
 
 #include "treesit.h"
+#include "pcre-emacs.h"
 
 #if HAVE_TREE_SITTER
 
@@ -3508,6 +3509,8 @@ treesit_query_string_string (Lisp_Object str)
   /* Strings in the treesit query syntax only have the escapes
      \n \r \t \0 and any other escaped char stands for that character.
      Literal LF, NUL and " are forbidden.  */
+  if (epcre_regexp_p (str))
+    error ("PCRE regexps are not supported in tree-sitter queries");
   ptrdiff_t nbytes = SBYTES (str);
   ptrdiff_t escapes = 0;
   for (ptrdiff_t i = 0; i < nbytes; i++)

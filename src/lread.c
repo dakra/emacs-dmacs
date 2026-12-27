@@ -44,6 +44,7 @@ along with GNU Emacs.  If not, see <https://www.gnu.org/licenses/>.  */
 #include "termhooks.h"
 #include "blockinput.h"
 #include "pdumper.h"
+#include "pcre-emacs.h"
 #include <c-ctype.h>
 
 #ifdef MSDOS
@@ -3080,6 +3081,42 @@ read_string_literal (source_t *source)
   return unbind_to (count, obj);
 }
 
+/* Read a PCRE regexp (after "#\"").  A backslash and the character after
+   it are both part of the regexp, so \" does not end it.  */
+static Lisp_Object
+read_pcre_literal (source_t *source)
+{
+  specpdl_ref count = SPECPDL_INDEX ();
+  char stackbuf[1024];
+  readbuf_t rb = { .start = stackbuf,
+		   .end = stackbuf + sizeof stackbuf,
+		   .cur = stackbuf,
+		   .heap = NULL };
+  ptrdiff_t nchars = 0;
+
+  int ch;
+  while ((ch = readchar (source)) >= 0 && ch != '"')
+    {
+      add_char_to_buffer (&rb, ch, true);
+      nchars++;
+      if (ch == '\\')
+	{
+	  ch = readchar (source);
+	  if (ch < 0)
+	    break;
+	  add_char_to_buffer (&rb, ch, true);
+	  nchars++;
+	}
+    }
+  if (ch < 0)
+    end_of_file_error (source);
+
+  ptrdiff_t nbytes = rb.cur - rb.start;
+  Lisp_Object obj = make_specified_string (rb.start, nchars, nbytes,
+					   nbytes != nchars);
+  return unbind_to (count, epcre_make_regexp (obj));
+}
+
 /* Make a hash table from the constructor plist.  */
 static Lisp_Object
 hash_table_from_plist (Lisp_Object plist)
@@ -3791,6 +3828,11 @@ read0 (source_t *source, bool locate_syms)
 	int ch = read_and_buffer (&rb, source);
 	switch (ch)
 	  {
+	  case '"':
+	    /* #"..." -- a PCRE regexp */
+	    obj = read_pcre_literal (source);
+	    break;
+
 	  case '\'':
 	    /* #'X -- special syntax for (function X) */
 	    read_stack_push ((struct read_stack_entry) {

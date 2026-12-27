@@ -168,7 +168,7 @@ process.o: process.c process.h buffer.h window.h termhooks.h termopts.h \
    blockinput.h atimer.h coding.h msdos.h nsterm.h composite.h \
    keyboard.h lisp.h globals.h $(config_h) character.h xgselect.h sysselect.h \
    ../lib/unistd.h gnutls.h
-regex-emacs.o: regex-emacs.c syntax.h buffer.h lisp.h globals.h \
+regex-emacs.o: regex-emacs.c pcre-emacs.h syntax.h buffer.h lisp.h globals.h \
    $(config_h) regex-emacs.h \
    category.h character.h
 region-cache.o: region-cache.c buffer.h region-cache.h \
@@ -176,7 +176,9 @@ region-cache.o: region-cache.c buffer.h region-cache.h \
 scroll.o: scroll.c termchar.h dispextern.h frame.h msdos.h keyboard.h \
    termhooks.h lisp.h globals.h $(config_h) systime.h coding.h composite.h \
    window.h
-search.o: search.c regex-emacs.h commands.h buffer.h region-cache.h syntax.h \
+pcre-emacs.o: pcre-emacs.c pcre-emacs.h regex-emacs.h character.h \
+   $(INTERVALS_H) systime.h lisp.h globals.h $(config_h)
+search.o: search.c pcre-emacs.h regex-emacs.h commands.h buffer.h region-cache.h syntax.h \
    blockinput.h atimer.h systime.h category.h character.h charset.h \
    $(INTERVALS_H) lisp.h globals.h $(config_h)
 sound.o: sound.c dispextern.h syssignal.h lisp.h globals.h $(config_h) \
@@ -278,7 +280,7 @@ print.o: print.c process.h frame.h window.h buffer.h keyboard.h character.h \
    lisp.h globals.h $(config_h) termchar.h $(INTERVALS_H) msdos.h termhooks.h \
    blockinput.h atimer.h systime.h font.h charset.h coding.h ccl.h \
    gnutls.h ../lib/unistd.h ../lib/ftoastr.h ../lib/intprops.h
-lread.o: lread.c commands.h keyboard.h buffer.h epaths.h character.h \
+lread.o: lread.c pcre-emacs.h commands.h keyboard.h buffer.h epaths.h character.h \
    charset.h lisp.h globals.h $(config_h) $(INTERVALS_H) termhooks.h \
    coding.h msdos.h systime.h frame.h blockinput.h atimer.h ../lib/unistd.h
 

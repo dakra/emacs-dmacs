@@ -531,6 +531,15 @@ branch `dmacs`.
   a timer that redisplays each time it runs does not keep a command from
   being read that Lisp code put into `unread-command-events`.
 
+## Search
+
+- **Add PCRE regexps**: with the library PCRE2, all search functions of
+  Lisp also take regexps in the syntax of Perl, with lookaround, named
+  groups and Unicode properties.  In Lisp code they are written
+  `#"\d+(?=px)"`, without doubled backslashes; `(pcre STRING)` makes one
+  from a string.  PCRE2 compiles them to machine code: a search takes
+  between half and a twentieth of the time of a regexp in Emacs syntax.
+
 ## Editing and commands
 
 - **Add multiple cursors**: `C->` and `C-<` add cursors at the next and
