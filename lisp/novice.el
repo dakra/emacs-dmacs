@@ -41,6 +41,9 @@ If nil, the feature is disabled, i.e., all commands work normally.")
 
 ;; It is ok here to assume that this-command is a symbol
 ;; because we won't get called otherwise.
+(declare-function multi-cursor--call-interactively "multi-cursor"
+                  (command record-flag keys))
+
 ;;;###autoload
 (defun disabled-command-function (&optional cmd keys)
   (let* ((cmd (or cmd this-command))
@@ -108,7 +111,9 @@ You can now type:
            (enable-command cmd)
          (put cmd 'disabled nil))))
     (unless (char-equal char ?n)
-      (call-interactively cmd))))
+      (if multi-cursor--cursors
+          (multi-cursor--call-interactively cmd nil nil)
+        (call-interactively cmd)))))
 
 (defun en/disable-command (command disable)
   (unless (commandp command)

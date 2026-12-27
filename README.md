@@ -18,6 +18,9 @@ fixes and speed-ups.
 - **Box-drawing characters** that join without gaps.
 - **Shorter waits** for some commands that take seconds in GNU Emacs, see
   [Performance](#performance).
+- **Multiple cursors** that are part of the command loop and of redisplay:
+  edits, motion, kill ring and undo work at all of them, and they look and
+  blink like the main one.  See [Multiple cursors](#multiple-cursors).
 - **More than 100 fixes and speed-ups** in Emacs itself, over 20 of them for
   crashes and freezes and over 25 for wrong display.  For example, GNU
   Emacs can crash on a folded line in a buffer with non-ASCII text, show
@@ -334,3 +337,51 @@ that.
 | `alpha-background` | Opacity of the backgrounds, 0.0 to 1.0.  Text stays opaque. |
 | `ns-background-blur` | Radius of the blur applied to what shows through a translucent background. |
 | `ns-alpha-elements` | The backgrounds that become translucent, a symbol or a list of symbols: `ns-alpha-default` (the frame background and text in the default face), `ns-alpha-glyphs` (the backgrounds of other faces), `ns-alpha-fringe` (fringes and internal borders) or `ns-alpha-all`.  When unset, all of them. |
+
+## Multiple cursors
+
+| Key | Action |
+|---|---|
+| `C->`, `C-<` | Add a cursor at the next or previous match of the region, or on the next or previous line. |
+| `M-S-<down>`, `M-S-<up>` | The same; text terminals often cannot send `C->`. |
+| `M-s m` | Add cursors at all matches of the region or the symbol at point, first in the current defun and then in the buffer. |
+| `C-<mouse-1>` | Add a cursor where you click, or remove the one there.  The buffer menu of GNU Emacs is on `C-S-<mouse-1>`.  On macOS, `context-menu-mode` uses this click for the context menu. |
+
+While there are several cursors:
+
+| Key | Action |
+|---|---|
+| `C-.`, `C-,` | Skip the outermost match, or remove its cursor, in the direction in which you last added one. |
+| `C-v`, `M-v` | Go to the next or previous cursor.  `C-,` then removes the one you are at and goes on to the next. |
+| `C-g` | Deactivate the regions, and then remove the other cursors.  If they have killed different texts, `C-x r y` inserts these below each other. |
+
+To give the other cursors their own color:
+
+```elisp
+(set-face-background 'secondary-cursor "orange")
+```
+
+Commands without a key:
+
+- `multi-cursor-mark-more` adds, skips and removes cursors with the arrow
+  keys.
+- `multi-cursor-mark-next-symbol` and `multi-cursor-mark-previous-symbol` add
+  a cursor at the next place where the symbol at point is a whole symbol.
+- `multi-cursor-mark-all` adds cursors at all matches in the buffer, and
+  `multi-cursor-edit-lines` on each line of the region.
+- `multi-cursor-align`, `multi-cursor-insert-numbers`,
+  `multi-cursor-insert-letters`, `multi-cursor-reverse-regions`,
+  `multi-cursor-sort-regions` and `multi-cursor-hide-unmatched-lines-mode`
+  work on the cursors there are.
+
+A command that asks something asks once.  Commands that change neither text
+nor point run once; list those that should run at all cursors in
+`multi-cursor-commands-for-all`, and those that should not in
+`multi-cursor-commands-once`:
+
+```elisp
+(setopt multi-cursor-commands-for-all '(eval-last-sexp))
+```
+
+The node `(elisp) Multiple Cursors` in the manual describes what packages
+can do to support them.

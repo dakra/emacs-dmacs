@@ -800,6 +800,7 @@ Command Loop
 * Disabling Commands::  How the command loop handles disabled commands.
 * Command History::     How the command history is set up, and how accessed.
 * Keyboard Macros::     How keyboard macros are implemented.
+* Multiple Cursors::    Commands that run at several cursors.
 
 Defining Commands
 

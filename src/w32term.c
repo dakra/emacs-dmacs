@@ -1052,7 +1052,9 @@ static void w32_draw_box_rect (struct glyph_string *, int, int, int, int,
 static void
 w32_set_cursor_gc (struct glyph_string *s)
 {
-  if (s->font == FRAME_FONT (s->f)
+  if (!(s->w->secondary_cursor_drawing_p
+	&& s->w->secondary_cursor_color != FACE_TTY_DEFAULT_COLOR)
+      && s->font == FRAME_FONT (s->f)
       && s->face->background == FRAME_BACKGROUND_PIXEL (s->f)
       && s->face->foreground == FRAME_FOREGROUND_PIXEL (s->f)
       /* Sometimes we are not called for each change in the default

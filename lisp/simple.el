@@ -1181,8 +1181,8 @@ See also `cycle-spacing'."
 (defvar cycle-spacing--context nil
   "Stored context used in consecutive calls to `cycle-spacing' command.
 The value is a property list with the following elements:
-- `:orig-pos'    The original position of point when starting the
-                 sequence.
+- `:orig-offset' The original distance of point from the start of the
+                 whitespace when starting the sequence.
 - `:whitespace-string' All whitespace characters around point
                        including newlines.
 - `:n'            The prefix arg given to the initial invocation
@@ -1287,7 +1287,7 @@ doing any other command before the next \\[cycle-spacing]."
                        (skip-chars-forward skip-characters)
                        (constrain-to-field nil orig-pos t))))
           (setq cycle-spacing--context  ;; Save for later.
-                (list :orig-pos orig-pos
+                (list :orig-offset (- orig-pos start)
                       :whitespace-string (buffer-substring start end)
                       :n n
                       :last-action nil))))))
@@ -1337,10 +1337,11 @@ doing any other command before the next \\[cycle-spacing]."
                                      (+ n end)))))))
                 (restore ()
                   (delete-all-space)
-                  (insert (plist-get cycle-spacing--context
-                                     :whitespace-string))
-                  (goto-char (plist-get cycle-spacing--context
-                                        :orig-pos))))
+                  (let ((start (point)))
+                    (insert (plist-get cycle-spacing--context
+                                       :whitespace-string))
+                    (goto-char (+ start (plist-get cycle-spacing--context
+                                                   :orig-offset))))))
       (let ((action (next-action)))
         (atomic-change-group
           (restore)
@@ -2801,6 +2802,13 @@ instead."
   (let ((if (cconv--interactive-helper--if f)))
     `(interactive ,(if (functionp if) `(funcall ',if) if))))
 
+(defvar-local multi-cursor--cursors nil
+  "Cursors of the current buffer other than point, in buffer order.
+See `multi-cursor-mode'.")
+
+(declare-function multi-cursor--call-interactively "multi-cursor"
+                  (cmd record-flag keys))
+
 (defun command-execute (cmd &optional record-flag keys special)
   ;; BEWARE: Called directly from the C code.
   "Execute CMD as an editor command.
@@ -2852,7 +2860,9 @@ don't clear it."
           (execute-kbd-macro final prefixarg))
          (t
           ;; Pass `cmd' rather than `final', for the backtrace's sake.
-          (prog1 (call-interactively cmd record-flag keys)
+          (prog1 (if (and multi-cursor--cursors (not special))
+                     (multi-cursor--call-interactively cmd record-flag keys)
+                   (call-interactively cmd record-flag keys))
             (when-let* ((info
                          (and (symbolp cmd)
                               (not (get cmd 'command-execute-obsolete-warned))
@@ -3501,8 +3511,10 @@ as an argument limits undo to changes within the current region."
 			(recent-auto-save-p)))
          ;; Allow certain commands to inhibit an immediately following
          ;; undo-in-region.
-         (inhibit-region (and (symbolp last-command)
-                              (get last-command 'undo-inhibit-region)))
+         ;; The regions of several cursors are not one region.
+         (inhibit-region (or multi-cursor--cursors
+                             (and (symbolp last-command)
+                                  (get last-command 'undo-inhibit-region))))
 	 message)
     ;; If we get an error in undo-start,
     ;; the next command should not be a "consecutive undo".
@@ -8136,6 +8148,24 @@ not vscroll."
 (defun line-move-visual (arg &optional noerror)
   "Move ARG lines forward.
 If NOERROR, don't signal an error if we can't move that many lines."
+  (let ((start (window-start)))
+    (if (or (null multi-cursor--cursors)
+            (and (<= start (point) (window-end))
+                 (pos-visible-in-window-p nil nil t)))
+        (line-move-visual-1 arg noerror)
+      ;; The window shows only some of the cursors.  The width of line
+      ;; numbers is known only for the place where it starts.
+      (unwind-protect
+          (progn
+            (set-window-start nil (pos-bol) t)
+            (line-move-visual-1 arg noerror
+                                (save-excursion (vertical-motion 0) (point))))
+        (set-window-start nil start t)))))
+
+(defun line-move-visual-1 (arg noerror &optional row)
+  "Subroutine of `line-move-visual', which see for ARG and NOERROR.
+ROW is the start of the screen line of point if the window did not show
+it, or nil."
   (let ((opoint (point))
 	(hscroll (window-hscroll))
         (lnum-width (line-number-display-width t))
@@ -8150,7 +8180,7 @@ If NOERROR, don't signal an error if we can't move that many lines."
                 (>  (cdr temporary-goal-column) 0))
             (setq target-hscroll (cdr temporary-goal-column)))
       ;; Otherwise, we should reset `temporary-goal-column'.
-      (let ((posn (posn-at-point))
+      (let ((posn (unless row (posn-at-point)))
 	    x-pos)
 	(cond
 	 ;; Handle the `overflow-newline-into-fringe' case
@@ -8169,6 +8199,11 @@ If NOERROR, don't signal an error if we can't move that many lines."
 		(cons (/ (float x-pos)
 			 (frame-char-width))
                       hscroll)))
+	 (row
+	  (setq x-pos (- (car (window-text-pixel-size nil row (point)))
+	                 lnum-width))
+	  (setq temporary-goal-column
+	        (cons (/ (float (max 0 x-pos)) (frame-char-width)) hscroll)))
 	 (executing-kbd-macro
 	  ;; When we move beyond the first/last character visible in
 	  ;; the window, posn-at-point will return nil, so we need to

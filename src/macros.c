@@ -315,6 +315,9 @@ buffer before the macro is executed.  */)
 		      Vreal_this_command));
   record_unwind_protect (pop_kbd_macro, tem);
 
+  /* What commands read in the macro comes from the macro.  */
+  specbind (Qreplayed_input, Qnil);
+
   /* The following loop starts the execution of possibly multiple
      iterations of the macro.
 

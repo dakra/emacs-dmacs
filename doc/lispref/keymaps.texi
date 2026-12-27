@@ -2881,7 +2881,7 @@ not a command.
 can do it this way:
 
 @example
-(define-key global-map [C-S-down-mouse-1]
+(define-key global-map [C-S-down-mouse-2]
    menu-bar-replace-menu)
 @end example
 

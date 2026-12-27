@@ -2067,6 +2067,17 @@ the overlay.  The string does not appear in the buffer in any
 sense---only on the screen.  Note that if the text at the end of the
 overlay is made invisible, the string will not be displayed.
 
+@kindex secondary-cursor @r{(overlay property)}
+@item secondary-cursor
+If this property is non-@code{nil}, a cursor is displayed at the start of
+the overlay, which can be empty.  On a graphical display, it looks like
+the cursor of the window that shows the buffer, and blinks together with
+it.  If the face @code{secondary-cursor} specifies a background, that is
+its color.  A text terminal shows the character at this position in the
+face @code{secondary-cursor}.  The property does not move point, and
+commands ignore it; it is meant for packages that edit at several
+positions at once.
+
 @item line-prefix
 This property specifies a display spec to prepend to each
 non-continuation line at display-time.  @xref{Truncation}.

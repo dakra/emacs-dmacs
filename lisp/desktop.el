@@ -540,6 +540,8 @@ can guess how to load the mode's definition.")
     (vc-mode nil)
     (vc-dir-mode nil)
     (erc-track-minor-mode nil)
+    (multi-cursor-mode nil)
+    (multi-cursor-hide-unmatched-lines-mode nil)
     (savehist-mode nil))
   "Table mapping minor mode variables to minor mode functions.
 Each entry has the form (NAME RESTORE-FUNCTION).

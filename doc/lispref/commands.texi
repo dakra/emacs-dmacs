@@ -31,6 +31,7 @@ are done, and the subroutines that allow Lisp programs to do them.
 * Disabling Commands::  How the command loop handles disabled commands.
 * Command History::     How the command history is set up, and how accessed.
 * Keyboard Macros::     How keyboard macros are implemented.
+* Multiple Cursors::    Commands that run at several cursors.
 @end menu
 
 @node Command Overview
@@ -4736,3 +4737,82 @@ This normal hook is run when a keyboard macro terminates, regardless
 of what caused it to terminate (reaching the macro end or an error
 which ended the macro prematurely).
 @end defvar
+
+@node Multiple Cursors
+@section Multiple Cursors
+@cindex multiple cursors
+@cindex cursors, multiple
+
+  The library @file{multi-cursor.el} lets the user edit at several
+places of a buffer at once.  Point is the main cursor.  While there are
+others, @code{multi-cursor-mode} is on in the buffer, and
+@code{command-execute} runs most commands at all of them: first at the
+main cursor, then at the others.  Afterwards, cursors that have met are
+merged, and all changes form one step for undo.
+
+  @code{pre-command-hook} and @code{post-command-hook} run only once, and
+so do the functions that read input: when a command runs at another
+cursor and reads input with the same prompt, they return what the user
+entered at the main one.  A key that is bound to different commands in
+different places runs the command that it has at each cursor.
+
+@kindex multi-cursor @r{(symbol property)}
+  The property @code{multi-cursor} of the symbol of a command says where
+it runs:
+
+@table @code
+@item all
+Run it at all cursors.
+
+@item once
+Run it only at the main cursor.
+
+@item edit
+Run it only at the main cursor, and then repeat its change of the text
+around point at each other cursor that has the same text there.  This is
+for commands with a state that exists only once, such as those that
+insert a completion.
+@end table
+
+@noindent
+A command without this property runs once if its @code{interactive} form
+has the code letter @samp{e}, and at all cursors if it has @samp{*} or
+@samp{^}.  Any other command is repeated at the other cursors if it
+changed text, point, the mark or the kill ring at the main one.  The user
+options @code{multi-cursor-commands-for-all} and
+@code{multi-cursor-commands-once} override all this.
+
+  If the symbol of a function on @code{pre-command-hook} or
+@code{post-command-hook} has the property @code{multi-cursor} with the
+value @code{all}, that function runs at each cursor at which the command
+runs.
+
+@defvar multi-cursor-variables
+This is a list of variables of which each cursor has its own value, such
+as @code{kill-ring}.  Add variables that hold the state of one cursor
+between commands.
+@end defvar
+
+@defun multi-cursor-positions
+This function returns a list of the positions of the cursors other than
+point, in buffer order.
+@end defun
+
+@defun multi-cursor-call function
+This function calls @var{function} at each cursor, with the number of the
+cursor in buffer order as the argument, starting at zero.  Use it in
+commands with the property @code{once}.
+@end defun
+
+@defun multi-cursor-mirror-edit function
+This function calls @var{function} without arguments, and repeats its
+change of the text around point at the other cursors, like the property
+value @code{edit}.  It returns the value of @var{function}.
+@end defun
+
+@defun multi-cursor-add position &optional mark
+This function adds a cursor at @var{position}.  If @var{mark} is
+non-@code{nil}, its region is active and starts there.  Folded text that
+Isearch can open is opened at that place.  Call the function
+@code{multi-cursor-update} after adding cursors.
+@end defun

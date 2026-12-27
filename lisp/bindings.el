@@ -1374,6 +1374,7 @@ if `inhibit-field-text-motion' is non-nil."
 (defvar-keymap search-map
   :doc "Keymap for search related commands."
   "o"   #'occur
+  "m"   'multi-cursor-mark-all-dwim
   "M-w" #'eww-search-words
   "h r" #'highlight-regexp
   "h p" #'highlight-phrase
@@ -1649,6 +1650,11 @@ if `inhibit-field-text-motion' is non-nil."
 (define-key esc-map [C-home]  'beginning-of-defun)
 (global-set-key [C-M-end]     'end-of-defun)
 (define-key esc-map [C-end]   'end-of-defun)
+
+(global-set-key [?\C->]    'multi-cursor-mark-next)
+(global-set-key [?\C-<]    'multi-cursor-mark-previous)
+(global-set-key [M-S-down] 'multi-cursor-mark-next)
+(global-set-key [M-S-up]   'multi-cursor-mark-previous)
 
 (define-key esc-map "\C-f" 'forward-sexp)
 (define-key esc-map "\C-b" 'backward-sexp)

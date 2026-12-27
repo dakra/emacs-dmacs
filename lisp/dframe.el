@@ -206,7 +206,7 @@ Local to those buffers, as a function called that created it.")
     'dframe-popup-kludge)
 
   ;; We can't switch buffers with the buffer mouse menu.  Lets hack it.
-  (define-key map [C-down-mouse-1] 'dframe-hack-buffer-menu)
+  (define-key map [C-S-down-mouse-1] 'dframe-hack-buffer-menu)
 
   ;; Lastly, we want to track the mouse.  Play here
   (define-key map [mouse-movement] 'dframe-track-mouse))
@@ -779,12 +779,12 @@ redirected into a window on the attached frame."
   (run-hooks 'temp-buffer-show-hook))
 
 (defun dframe-hack-buffer-menu (_e)
-  "Control mouse 1 is buffer menu.
+  "Control-Shift mouse 1 is buffer menu.
 This hack overrides it so that the right thing happens in the main
 Emacs frame, not in the dedicated frame.
 Argument E is the event causing this activity."
   (interactive "e")
-  (let ((fn (lookup-key global-map [C-down-mouse-1]))
+  (let ((fn (lookup-key global-map [C-S-down-mouse-1]))
 	(oldbuff (current-buffer))
 	(newbuff nil))
     (unwind-protect
