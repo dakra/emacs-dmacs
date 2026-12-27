@@ -432,6 +432,12 @@ branch `dmacs`.
   `#"\d+(?=px)"`, without doubled backslashes; `(pcre STRING)` makes one
   from a string.  PCRE2 compiles them to machine code: a search takes
   between half and a twentieth of the time of a regexp in Emacs syntax.
+- **Read PCRE regexps in search commands**: `C-M-s`, `C-M-%`, `occur`,
+  `flush-lines`, `highlight-regexp`, the RE Builder, the commands of Dired
+  and Ibuffer that mark by regexp, `project-search` and similar commands
+  take a regexp in the syntax of Perl, such as `(foo|bar)\d+`.  `M-s p`
+  changes to Emacs syntax and back, and with `search-pcre` set to `nil`
+  Emacs syntax is the default.
 
 ## Editing and commands
 

@@ -4459,7 +4459,7 @@ given as DESCRIPTION.
 When called interactively, prompt for DESCRIPTION.
 
 If DESCRIPTION is nil or the empty string, show all packages."
-  (interactive (list (read-regexp "Filter by description (regexp)"))
+  (interactive (list (read-regexp "Filter by description (regexp)" nil nil t))
                package-menu-mode)
   (package--ensure-package-menu-mode)
   (if (or (not description) (string-empty-p description))
@@ -4506,7 +4506,7 @@ When called interactively, prompt for NAME-OR-DESCRIPTION.
 
 If NAME-OR-DESCRIPTION is nil or the empty string, show all
 packages."
-  (interactive (list (read-regexp "Filter by name or description (regexp)"))
+  (interactive (list (read-regexp "Filter by name or description (regexp)" nil nil t))
                package-menu-mode)
   (package--ensure-package-menu-mode)
   (if (or (not name-or-description) (string-empty-p name-or-description))
@@ -4526,7 +4526,7 @@ Display only packages whose name matches the regexp NAME.
 When called interactively, prompt for NAME.
 
 If NAME is nil or the empty string, show all packages."
-  (interactive (list (read-regexp "Filter by name (regexp)"))
+  (interactive (list (read-regexp "Filter by name (regexp)" nil nil t))
                package-menu-mode)
   (package--ensure-package-menu-mode)
   (if (or (not name) (string-empty-p name))

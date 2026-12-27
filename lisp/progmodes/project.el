@@ -1698,7 +1698,7 @@ create it if it doesn't already exist."
 Stops when a match is found.
 To continue searching for the next match, use the
 command \\[fileloop-continue]."
-  (interactive "sSearch (regexp): ")
+  (interactive (list (read-regexp "Search (regexp): " nil nil t)))
   (fileloop-initialize-search
    regexp
    (project--files-safe)

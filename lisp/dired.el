@@ -4772,7 +4772,7 @@ A prefix argument means to unmark them instead.
 If the region is active in Transient Mark mode, mark files
 only in the active region if `dired-mark-region' is non-nil.
 
-REGEXP is an Emacs regexp, not a shell wildcard.  Thus, use `\\.o$' for
+REGEXP is a regexp, not a shell wildcard.  Thus, use `\\.o$' for
 object files--just `.o' will mark more than you might think."
   (interactive
    (list (read-regexp (concat (if current-prefix-arg "Unmark" "Mark")
@@ -4780,11 +4780,13 @@ object files--just `.o' will mark more than you might think."
                       ;; Add more suggestions into the default list
                       (cons nil (list (dired-get-filename t t)
                                       (and (dired-get-filename nil t)
-                                           (concat (regexp-quote
-                                                    (file-name-extension
-                                                     (dired-get-filename nil t) t))
-                                                   "\\'"))))
-                      'dired-regexp-history)
+                                           (let ((ext (file-name-extension
+                                                       (dired-get-filename nil t)
+                                                       t)))
+                                             (if (search-pcre-p)
+                                                 (concat (pcre-quote ext) #"\z")
+                                               (concat (regexp-quote ext) "\\'"))))))
+                      'dired-regexp-history t)
 	 (if current-prefix-arg ?\s))
    dired-mode)
   (let ((dired-marker-char (or marker-char dired-marker-char)))
@@ -4836,7 +4838,7 @@ since it was last visited."
   (interactive
    (list (read-regexp (concat (if current-prefix-arg "Unmark" "Mark")
                               " files containing (regexp): ")
-                      nil 'dired-regexp-history)
+                      nil 'dired-regexp-history t)
 	 (if current-prefix-arg ?\s))
    dired-mode)
   (let ((dired-marker-char (or marker-char dired-marker-char)))
@@ -4868,7 +4870,7 @@ The match is against the non-directory part of the filename.  Use `^'
   and `$' to anchor matches.  Exclude subdirs by hiding them.
 `.' and `..' are never flagged."
   (interactive (list (read-regexp "Flag for deletion (regexp): "
-                                  nil 'dired-regexp-history))
+                                  nil 'dired-regexp-history t))
                dired-mode)
   (dired-mark-files-regexp regexp dired-del-marker))
 

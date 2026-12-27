@@ -3226,7 +3226,7 @@ Type \\`SPC' or \\`y' to %s one match, \\`DEL' or \\`n' to skip to next,
 	 (regexp
 	  (read-regexp
 	   (concat (if whole-name "Abs. " "") operation " from (regexp): ")
-	   nil 'dired-regexp-history))
+	   nil 'dired-regexp-history t))
 	 (newname
 	  (read-string
 	   (concat (if whole-name "Abs. " "") operation " " regexp " to: "))))
@@ -3905,7 +3905,8 @@ If no files are marked, search through the file under point.
 Stops when a match is found.
 
 To continue searching for next match, use command \\[fileloop-continue]."
-  (interactive "sSearch marked files (regexp): " dired-mode)
+  (interactive (list (read-regexp "Search marked files (regexp): " nil nil t))
+               dired-mode)
   (fileloop-initialize-search
    regexp
    (dired-get-marked-files nil nil #'dired-nondirectory-p)
@@ -4025,9 +4026,10 @@ REGEXP should use constructs supported by your local `grep' command.
 Also see `query-replace' for user options that affect how this
 function works."
   (interactive
-   (let ((common
-          (query-replace-read-args
-           "Query replace regexp in marked files" t t t)))
+   (let* ((read-regexp-inhibit-pcre t)  ; It is for `grep' as well.
+          (common
+           (query-replace-read-args
+            "Query replace regexp in marked files" t t t)))
      (list (nth 0 common) (nth 1 common)))
    dired-mode)
   (require 'xref)

@@ -1844,7 +1844,7 @@ If FILES if non-nil should be a list or an iterator returning the
 files to search.  The search will be restricted to these files.
 
 Also see the documentation of the `tags-file-name' variable."
-  (interactive "sTags search (regexp): ")
+  (interactive (list (read-regexp "Tags search (regexp): " nil nil t)))
   (unless (and (equal regexp "")
                ;; FIXME: If some other fileloop operation took place,
                ;; rather than search for "", we should repeat the last search!
