@@ -1584,42 +1584,9 @@ instead (@pxref{Mark}).  The basic replace commands replace one
 is possible to perform several replacements in parallel, using the
 command @code{expand-region-abbrevs} (@pxref{Expanding Abbrevs}).
 
-@cindex preview of replacement text
-@vindex query-replace-show-preview
-@findex replace-preview-replacement-only
-@findex replace-preview-both
-  If you set @code{query-replace-show-preview} to a non-@code{nil}
-value, the replace commands show a preview of the replacement while you
-type it: the matches visible in the window are displayed as they would
-look after the replacement.  This tells you what back-references like
-@samp{\1} (@pxref{Regexp Replace}) expand to before you commit to the
-replacement.  The preview also appears at the prompt that reads the text
-to replace, as soon as its input holds both halves separated by an
-arrow, which is what @kbd{M-p} recalls from the history.  However,
-replacements that use @samp{\,} or @samp{\#} are not previewed.
-
-  Only the matches that the command will replace are previewed: those
-after point, or those before it when replacing backward
-(@pxref{Query Replace}).  The other ones are still highlighted, to show
-that the buffer has more of them.  When the region is active, the
-preview covers all of it, as the replacement does.
-
-  Possible values for @code{query-replace-show-preview} are
-@code{replacement-only} to display the replacement alone and @code{both}
-to display the match next to its replacement separated by an arrow.  In
-the case of @code{replacement-only}, then if the replacement is empty,
-instead of showing nothing at all, displays a thin bar to mark the place
-of the match.  You can also use a custom function that takes the match
-and the replacement and should return a string to display in place of
-the match, or @code{nil} to leave that match alone.  It may be helpful
-to reference the functions @code{replace-preview-replacement-only} and
-@code{replace-preview-both} when writing a custom function value for
-this option.
-
-@vindex query-replace-preview@r{ face}
-@vindex query-replace-preview-match@r{ face}
-  The preview uses the faces @code{query-replace-preview} and
-@code{query-replace-preview-match}.
+  You type the search string and the replacement string in one prompt,
+which shows the matches and what they would look like after the
+replacement.  @xref{Replacement Prompt}.
 
 @menu
 * Unconditional Replace::   Replacing all matches for a string.
@@ -1627,6 +1594,8 @@ this option.
 * Replacement and Lax Matches::
                             Lax searching for text to replace.
 * Query Replace::           How to use querying.
+* Replacement Prompt::      Previewing the replacement, and changing
+                              how to search and replace.
 @end menu
 
 @node Unconditional Replace
@@ -2040,6 +2009,102 @@ treats invisible text.  @xref{Outline Search}.
 performs query replace on selected files.  See also @ref{Transforming
 File Names}, for Dired commands to rename, copy, or link files by
 replacing regexp matches in file names.
+
+@node Replacement Prompt
+@subsection The Prompt of the Replacement Commands
+@cindex preview of replacement text
+
+  The replacement commands read the search string and the replacement
+string in one prompt.  @key{RET} after the search string moves on to the
+replacement string, separated from it by an arrow, and another @key{RET}
+starts the replacement.  @key{TAB} moves between the two; to insert a tab
+character, type @kbd{C-q @key{TAB}}.
+
+  While you type, the matches that the command will replace are
+highlighted, and once there is a replacement string, they are displayed
+as they would look after the replacement.  This tells you what
+back-references like @samp{\1} (@pxref{Regexp Replace}) expand to.  A Lisp
+expression after @samp{\,} is only evaluated for this if it is known to
+have no side effects.
+
+@findex query-replace-live-next-match
+@findex query-replace-live-previous-match
+  @kbd{C-s} and @kbd{C-r} select the next and the previous match, and
+scroll the window to it if necessary.
+
+@vindex query-replace-live-switch-map
+  In the prompt of @code{query-replace}, @code{query-replace-regexp},
+@code{replace-string}, @code{replace-regexp} and of @kbd{M-%} in
+incremental search, you can change how to search and replace.  The keys
+for this follow @kbd{M-s} or the key that opened the prompt; for example,
+in the prompt of @kbd{M-%}, both @kbd{M-s r} and @kbd{M-% r} make the
+search string a regexp:
+
+@table @kbd
+@item M-s r
+Toggle whether the search string is a regexp.
+
+@item M-s p
+Toggle between PCRE and Emacs syntax for the regexp.  If the search
+string is not a regexp, make it one in PCRE syntax.
+
+@item M-s w
+Toggle whether to replace only matches that are whole words.
+
+@item M-s c
+Toggle whether to ignore case.
+
+@item M-s l
+Toggle whether a space matches any whitespace (@pxref{Replacement and Lax
+Matches}).  This has no effect on regexps in PCRE syntax.
+
+@item M-s d
+Toggle the direction of the replacement.
+
+@item M-s q
+Toggle whether to ask about each match.
+
+@item M-s @key{SPC}
+Toggle whether to replace in the whole buffer, instead of in the region
+or from point.
+
+@item M-s a
+Replace, starting at the match selected with @kbd{C-s} or @kbd{C-r}, and
+ask about each match from there.
+
+@item M-s m
+Do not replace, but put a cursor at each match, so that you can edit all
+of them at once.  The matches become the regions of the cursors.
+@end table
+
+@noindent
+The prompt says what is in effect.  Replacements from the history bring
+back the settings that they were used with.  In the prompts of other
+commands, only @kbd{M-s p} works.
+
+@vindex query-replace-live
+  If you set @code{query-replace-live} to @code{nil}, there is a prompt for
+each of the two strings.  The preview then does not appear for replacement
+strings with @samp{\,} or @samp{\#}.
+
+@vindex query-replace-show-preview
+@findex replace-preview-replacement-only
+@findex replace-preview-both
+  The option @code{query-replace-show-preview} says what the preview looks
+like.  By default, it is @code{both}, which displays the match next to its
+replacement, separated by an arrow.  @code{replacement-only} displays the
+replacement alone, or a thin bar if it is empty, and @code{nil} means no
+preview.  You can also use a custom function that takes the match
+and the replacement and should return a string to display in place of
+the match, or @code{nil} to leave that match alone.  It may be helpful
+to reference the functions @code{replace-preview-replacement-only} and
+@code{replace-preview-both} when writing a custom function value for
+this option.
+
+@vindex query-replace-preview@r{ face}
+@vindex query-replace-preview-match@r{ face}
+  The preview uses the faces @code{query-replace-preview} and
+@code{query-replace-preview-match}.
 
 @node Other Repeating Search
 @section Other Search-and-Loop Commands

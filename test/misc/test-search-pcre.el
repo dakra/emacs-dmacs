@@ -224,7 +224,8 @@
     (erase-buffer)
     (insert "a (a)")
     (goto-char (point-min))
-    (setq query-replace-history (list "\\(a\\)"))
+    (setq query-replace-history (list "\\(a\\)")
+          query-replace-defaults nil)
     (search-pcre-tests--keys "C-M-% M-n M-p M-p C-a C-k ( a ) RET x RET !")
     (should (equal (buffer-string) "x (x)")))
   ;; The replacement in an entry has no syntax.
@@ -327,7 +328,8 @@
 
 (ert-deftest search-pcre-tests-replace-preview ()
   (search-pcre-tests--with "a1 b2 c\n"
-    (let ((query-replace-show-preview 'replacement-only)
+    (let ((query-replace-live nil)
+          (query-replace-show-preview 'replacement-only)
           (texts nil))
       (cl-letf* ((format (symbol-function 'replace-preview--format))
                  ((symbol-function 'replace-preview--format)
