@@ -121,7 +121,10 @@
 
 (defcustom reb-re-syntax 'read
   "Syntax for the REs in the RE Builder.
-Can either be `read', `string', or `rx'."
+Can either be `read', `string', or `rx'.
+
+With `read' and `string', a regexp that is written as #\"...\" is a PCRE
+regexp.  The RE Builder starts with one if `search-pcre' is non-nil."
   :group 're-builder
   :type '(choice (const :tag "Read syntax" read)
 		 (const :tag "String syntax" string)
@@ -322,6 +325,8 @@ Except for Lisp syntax this is the same as `reb-regexp'.")
   (erase-buffer)
   (reb-insert-regexp)
   (goto-char (+ 2 (point-min)))
+  (when (eq (char-before) ?#)
+    (forward-char))
   (cond ((reb-lisp-syntax-p)
          (reb-lisp-mode))
         (t (reb-mode)))
@@ -441,7 +446,7 @@ provided in the Commentary section of this library."
   (interactive)
   (reb-update-regexp)
   (let ((re (with-output-to-string
-	      (print (reb-target-value 'reb-regexp)))))
+	      (print (reb-escape-quotes (reb-target-value 'reb-regexp))))))
     (setq re (substring re 1 (1- (length re))))
     (setq re (string-replace "\n" "\\n" re))
     (kill-new re)
@@ -496,6 +501,10 @@ Re-Builder currently understands three different forms of input, namely
 
   2. The `read' syntax is the syntax used when specifying the
      regexp as a string in a Lisp program.
+
+     In these two forms, a `#' before the string makes it a PCRE regexp.
+     Both are the same for it, except that a double quote needs a
+     backslash in the `read' syntax.
 
   3. Finally, the `rx' syntax allows editing of symbolic regular
      expressions supported by the package of the same name.
@@ -598,6 +607,20 @@ optional fourth argument FORCE is non-nil."
 ;; its textual representation in the RE Builder buffer.
 ;; They are the only functions concerned with the actual syntax
 ;; being used.
+(defun reb-pcre-p ()
+  "Return non-nil if the RE Builder buffer contains a PCRE regexp."
+  (save-excursion
+    (goto-char (point-min))
+    (looking-at-p "[ \t\n]*#\"")))
+
+(defun reb-escape-quotes (re)
+  "Return RE with a backslash before each double quote if it is a PCRE regexp.
+It matches the same as RE, and #\"...\" can represent it."
+  (if (pcre-regexp-p re)
+      (replace-regexp-in-string
+       #"(?s)\\.|\"" (lambda (match) (if (equal match "\"") #"\"" match)) re t t)
+    re))
+
 (defun reb-read-regexp ()
   "Read current RE."
   (save-excursion
@@ -610,7 +633,8 @@ optional fourth argument FORCE is non-nil."
 	   (let ((beg (point)))
 	     (goto-char (point-max))
 	     (re-search-backward "\"")
-	     (buffer-substring-no-properties beg (point))))
+	     (let ((re (buffer-substring-no-properties beg (point))))
+	       (if (reb-pcre-p) (pcre re) re))))
 	  ((reb-lisp-syntax-p)
 	   (buffer-string)))))
 
@@ -623,10 +647,12 @@ optional fourth argument FORCE is non-nil."
   "Insert current RE."
   (let ((re (or (reb-target-value 'reb-regexp)
 		(reb-empty-regexp))))
-  (cond ((eq reb-re-syntax 'read)
-	 (print re (current-buffer)))
+  (cond ((and (equal re "") (search-pcre-p) (not (reb-lisp-syntax-p)))
+	 (insert "\n#\"\""))
+	((eq reb-re-syntax 'read)
+	 (print (reb-escape-quotes re) (current-buffer)))
 	((eq reb-re-syntax 'string)
-	 (insert "\n\"" re "\""))
+	 (insert (if (pcre-regexp-p re) "\n#\"" "\n\"") re "\""))
 	;; For the Lisp syntax we need the "source" of the regexp
 	((reb-lisp-syntax-p)
 	 (insert (or (reb-target-value 'reb-regexp-src)
@@ -646,7 +672,7 @@ Return t if the (cooked) expression changed."
     (with-current-buffer reb-target-buffer
       (let ((oldre reb-regexp))
 	(prog1
-	    (not (string= oldre re))
+	    (not (equal-including-properties oldre re))
 	  (setq reb-regexp re)
 	  ;; Update the source re for the Lisp formats.
 	  (setq reb-regexp-src re-src))))))
@@ -655,11 +681,13 @@ Return t if the (cooked) expression changed."
 ;; And now the real core of the whole thing
 (defun reb-count-subexps (re)
   "Return number of sub-expressions in the regexp RE."
-  (let ((i 0) (beg 0))
-    (while (string-match "\\\\(" re beg)
-      (setq i (1+ i)
-	    beg (match-end 0)))
-    i))
+  (if (pcre-regexp-p re)
+      (regexp-opt-depth re)
+    (let ((i 0) (beg 0))
+      (while (string-match "\\\\(" re beg)
+	(setq i (1+ i)
+	      beg (match-end 0)))
+      i)))
 
 (defun reb-update-overlays (&optional subexp)
   "Switch to `reb-target-buffer' and mark all matches of `reb-regexp'.
@@ -750,10 +778,13 @@ If SUBEXP is non-nil mark only the corresponding sub-expressions."
     ;; avoid highlighting, for example, `\\(' in `\\\\('.
     (when (memq reb-re-syntax '(read string))
       (while (re-search-forward
-              (if (eq reb-re-syntax 'read)
-                  ;; Copied from font-lock.el
-                  "\\(\\\\\\\\\\)\\(?:\\(\\\\\\\\\\)\\|\\((\\(?:\\?[0-9]*:\\)?\\|[|)]\\)\\)"
-                "\\(\\\\\\)\\(?:\\(\\\\\\)\\|\\((\\(?:\\?[0-9]*:\\)?\\|[|)]\\)\\)")
+              (cond
+               ((reb-pcre-p)
+                #"()(?:(\\.)|(\((?:\?(?:[:=!|>]|<[=!]|P?<\w+>))?|[|)]))")
+               ((eq reb-re-syntax 'read)
+                ;; Copied from font-lock.el
+                "\\(\\\\\\\\\\)\\(?:\\(\\\\\\\\\\)\\|\\((\\(?:\\?[0-9]*:\\)?\\|[|)]\\)\\)")
+               (t "\\(\\\\\\)\\(?:\\(\\\\\\)\\|\\((\\(?:\\?[0-9]*:\\)?\\|[|)]\\)\\)"))
                 bound t)
         (unless (match-beginning 2)
           (let ((face (get-text-property (1- (point)) 'face)))

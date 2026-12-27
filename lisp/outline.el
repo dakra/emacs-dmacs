@@ -1807,7 +1807,7 @@ LEVEL, decides of subtree visibility according to
 
 (defun outline-show-by-heading-regexp (regexp)
   "Show outlines whose headings match REGEXP."
-  (interactive (list (read-regexp "Regexp to show outlines")))
+  (interactive (list (read-regexp "Regexp to show outlines" nil nil t)))
   (let (outline-view-change-hook)
     (outline-map-region
      (lambda ()
@@ -1819,7 +1819,7 @@ LEVEL, decides of subtree visibility according to
 
 (defun outline-hide-by-heading-regexp (regexp)
   "Hide outlines whose headings match REGEXP."
-  (interactive (list (read-regexp "Regexp to hide outlines")))
+  (interactive (list (read-regexp "Regexp to hide outlines" nil nil t)))
   (let (outline-view-change-hook)
     (outline-map-region
      (lambda ()

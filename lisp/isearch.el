@@ -293,6 +293,22 @@ are `word-search-regexp' \(\\[isearch-toggle-word]), `isearch-symbol-regexp'
                  (function :tag "Other"))
   :version "25.1")
 
+(defcustom search-pcre t
+  "Non-nil means that regexps you type have the syntax of PCRE.
+This is for regexp searches with Isearch, and for commands that read a
+regexp to search buffers with, such as `query-replace-regexp' and
+`occur'.  If nil, they have the syntax of Emacs regexps; see Info
+node `(elisp) PCRE Regexps' for the differences.
+
+To change the syntax while you type a regexp, use
+\\<isearch-mode-map>\\[isearch-toggle-pcre] in Isearch and \
+\\<read-regexp-map>\\[read-regexp-toggle-pcre] in the minibuffer.
+
+This variable has no effect on the regexps in Lisp code, and none at all
+if Emacs was built without PCRE2."
+  :type 'boolean
+  :version "32.1")
+
 ;;; isearch highlight customization.
 
 (defcustom search-highlight t
@@ -761,6 +777,10 @@ This is like `describe-bindings', but displays only Isearch keys."
      :help "Regexp matching"
      :style toggle
      :selected isearch-regexp]
+    ["PCRE matching" isearch-toggle-pcre
+     :help "PCRE regexp matching"
+     :style toggle
+     :selected (and isearch-regexp isearch-pcre)]
     ["Symbol matching" isearch-toggle-symbol
      :help "Symbol matching"
      :style toggle
@@ -851,7 +871,8 @@ This is like `describe-bindings', but displays only Isearch keys."
   "C-s"     #'isearch-forward-exit-minibuffer
   "C-r"     #'isearch-reverse-exit-minibuffer
   "C-f"     #'isearch-yank-char-in-minibuffer
-  "<right>" #'isearch-yank-char-in-minibuffer)
+  "<right>" #'isearch-yank-char-in-minibuffer
+  "M-s p"   #'read-regexp-toggle-pcre)
 
 ;; Internal variables declared globally for byte-compiler.
 ;; These are all set with setq while isearching
@@ -859,6 +880,9 @@ This is like `describe-bindings', but displays only Isearch keys."
 
 (defvar isearch-forward nil)	; Searching in the forward direction.
 (defvar isearch-regexp nil)	; Searching for a regexp.
+(defvar isearch-pcre nil
+  "Non-nil if a regexp search uses PCRE syntax.
+`isearch-string' is then a PCRE regexp, see `pcre'.")
 ;; We still support setting this to t for backwards compatibility.
 (define-obsolete-variable-alias 'isearch-word
   'isearch-regexp-function "25.1")
@@ -1052,6 +1076,8 @@ If you try to exit with the search string still empty, it invokes
 Type \\[isearch-toggle-case-fold] to toggle search case-sensitivity.
 Type \\[isearch-toggle-invisible] to toggle search in invisible text.
 Type \\[isearch-toggle-regexp] to toggle regular-expression mode.
+Type \\[isearch-toggle-pcre] to toggle the syntax of regular expressions,
+ see `search-pcre'.
 Type \\[isearch-toggle-word] to toggle word mode.
 Type \\[isearch-toggle-symbol] to toggle symbol mode.
 Type \\[isearch-toggle-char-fold] to toggle character folding.
@@ -1265,6 +1291,7 @@ used to set the value of `isearch-regexp-function'."
                                     (and (functionp search-default-mode)
                                          (not regexp)
                                          search-default-mode))
+	isearch-pcre (search-pcre-p)
 	isearch-op-fun op-fun
 	isearch-last-case-fold-search isearch-case-fold-search
 	isearch-case-fold-search case-fold-search
@@ -1388,6 +1415,7 @@ used to set the value of `isearch-regexp-function'."
   "This is called after every isearch command to update the display.
 The second last thing it does is to run `isearch-update-post-hook'.
 The last thing is to trigger a new round of lazy highlighting."
+  (isearch--update-string-syntax)
   (unless (eq (current-buffer) isearch--current-buffer)
     (when (buffer-live-p isearch--current-buffer)
       (with-current-buffer isearch--current-buffer
@@ -1531,6 +1559,7 @@ If NOPUSH is non-nil, we don't push the string on the search ring."
   (if (and (> (length isearch-string) 0) (not nopush))
       ;; Update the ring data.
       (isearch-update-ring isearch-string isearch-regexp))
+  (setq isearch-pcre nil)
 
   (let ((isearch-mode-end-hook-quit (and nopush (not edit))))
     (run-hooks 'isearch-mode-end-hook))
@@ -1562,7 +1591,8 @@ Mouse commands are allowed in Isearch if they have a non-nil
 (defun isearch-update-ring (string &optional regexp)
   "Add STRING to the beginning of the search ring.
 REGEXP if non-nil says use the regexp search ring."
-  (let ((history-delete-duplicates t))
+  (let ((history-delete-duplicates t)
+        (isearch-regexp regexp))
     (add-to-history
      (if regexp 'regexp-search-ring 'search-ring)
      (isearch-string-propertize string)
@@ -1579,12 +1609,65 @@ REGEXP if non-nil says use the regexp search ring."
 
 (defun isearch-update-from-string-properties (string)
   "Update isearch properties from the isearch STRING."
+  (isearch--update-pcre-from-string string)
   (when (plist-member (text-properties-at 0 string) 'isearch-case-fold-search)
     (setq isearch-case-fold-search
 	  (get-text-property 0 'isearch-case-fold-search string)))
   (when (plist-member (text-properties-at 0 string) 'isearch-regexp-function)
     (setq isearch-regexp-function
 	  (get-text-property 0 'isearch-regexp-function string))))
+
+(defun search-pcre-p ()
+  "Return non-nil if regexps that the user types have PCRE syntax."
+  (and search-pcre (pcre-available-p)))
+
+(defun search--set-pcre (string pcre)
+  "Return the regexp STRING with PCRE syntax if PCRE, else with Emacs syntax."
+  (let ((len (length string)))
+    (if (not (text-property-not-all 0 len 'pcre (and pcre t) string))
+        string
+      (setq string (copy-sequence string))
+      (if pcre
+          (put-text-property 0 len 'pcre t string)
+        (remove-text-properties 0 len '(pcre nil) string))
+      string)))
+
+(defun isearch--update-string-syntax ()
+  "Give `isearch-string' the regexp syntax that the search uses."
+  (setq isearch-string
+        (search--set-pcre isearch-string (and isearch-regexp isearch-pcre))))
+
+(defun isearch--update-pcre-from-string (string)
+  "Set `isearch-pcre' to the syntax of the regexp STRING, if it is known.
+It is known for an element of `regexp-search-ring', because it has the
+text properties of `isearch-string-propertize'."
+  (let ((props (text-properties-at 0 string)))
+    (when (or (plist-get props 'pcre)
+              (and (plist-member props 'isearch-case-fold-search)
+                   (not (plist-member props 'isearch-regexp-function))))
+      (setq isearch-pcre (plist-get props 'pcre)))))
+
+(defun isearch--pcre-partial-p (regexp)
+  "Return non-nil if the PCRE regexp REGEXP can end inside of a construct.
+This is for `{N,M}', which is literal text before it is complete, and
+`(*VERB)'."
+  (string-match-p #"(?<!\\)(?:\\\\)*(?:\{[\d, ]*|\(\*[\w:=]*)\z" regexp))
+
+(defun isearch--in-quantifier-p ()
+  "Return non-nil if the search string can end inside of `{N,M}'.
+In a keyboard macro, look at the next event as well."
+  (and (pcre-regexp-p isearch-string)
+       (isearch--pcre-partial-p isearch-string)
+       (not isearch-nonincremental)
+       (or (not (arrayp executing-kbd-macro))
+           ;; The search ends with the macro.
+           (and (length> executing-kbd-macro executing-kbd-macro-index)
+                (memq (aref executing-kbd-macro executing-kbd-macro-index)
+                      (string-to-list "0123456789, }"))))))
+
+(defun isearch--regexp-quote (string)
+  "Return a regexp that matches STRING, in the syntax that the search uses."
+  (if isearch-pcre (pcre-quote string) (regexp-quote string)))
 
 
 ;; The search status structure and stack.
@@ -1605,6 +1688,7 @@ REGEXP if non-nil says use the regexp search ring."
                  (wrapped isearch-wrapped)
                  (barrier isearch-barrier)
                  (case-fold-search isearch-case-fold-search)
+                 (pcre isearch-pcre)
                  (pop-fun (if isearch-push-state-function
                               (funcall isearch-push-state-function)))
                  (match-data isearch-match-data))))
@@ -1619,6 +1703,7 @@ REGEXP if non-nil says use the regexp search ring."
   (wrapped nil :read-only t)
   (barrier nil :read-only t)
   (case-fold-search nil :read-only t)
+  (pcre nil)
   (pop-fun nil :read-only t)
   (match-data nil :read-only t))
 
@@ -1633,6 +1718,7 @@ REGEXP if non-nil says use the regexp search ring."
 	isearch-wrapped (isearch--state-wrapped cmd)
 	isearch-barrier (isearch--state-barrier cmd)
 	isearch-case-fold-search (isearch--state-case-fold-search cmd)
+	isearch-pcre (isearch--state-pcre cmd)
 	isearch-match-data (isearch--state-match-data cmd))
   (if (functionp (isearch--state-pop-fun cmd))
       (funcall (isearch--state-pop-fun cmd) cmd))
@@ -1716,6 +1802,7 @@ You can update the global isearch variables by setting new values to
 	      (isearch-new-forward isearch-forward)
 	      (isearch-new-regexp-function isearch-regexp-function)
 	      (isearch-new-case-fold isearch-case-fold-search)
+	      (isearch-new-pcre isearch-pcre)
 
 	      (isearch-regexp isearch-regexp)
 	      (isearch-op-fun isearch-op-fun)
@@ -1775,6 +1862,9 @@ You can update the global isearch variables by setting new values to
 	  ;; that can change their values.
 	  (setq old-point (point) old-other-end isearch-other-end)
 
+	  ;; BODY can depend on it.
+	  (setq isearch-pcre isearch-new-pcre)
+
 	  (unwind-protect
 	      (progn ,@body)
 
@@ -1800,6 +1890,7 @@ You can update the global isearch variables by setting new values to
 		  isearch-nonincremental isearch-new-nonincremental
 		  isearch-regexp-function isearch-new-regexp-function
 		  isearch-case-fold-search isearch-new-case-fold
+		  isearch-pcre isearch-new-pcre
 		  multi-isearch-current-buffer multi-isearch-current-buffer-new
 		  multi-isearch-file-list multi-isearch-file-list-new
 		  multi-isearch-buffer-list multi-isearch-buffer-list-new)
@@ -1826,6 +1917,7 @@ You can update the global isearch variables by setting new values to
 		  isearch-message
 		  (mapconcat #'isearch-text-char-description
 			     isearch-string))
+	    (isearch--update-pcre-from-string isearch-string)
 	    ;; After taking the last element, adjust ring to previous one.
 	    (isearch-ring-adjust1 nil)))
 
@@ -1859,6 +1951,7 @@ You can update the global isearch variables by setting new values to
      )))
 
 (defvar minibuffer-history-symbol) ;; from external package gmhist.el
+(defvar read-regexp--syntax)
 
 (defun isearch-edit-string ()
   "Edit the search string in the minibuffer.
@@ -1879,22 +1972,32 @@ The following additional command keys are active while editing.
 	  ;; for some incompatibility with gmhist.
 	  (minibuffer-history-symbol)
 	  ;; Search string might have meta information on text properties.
-	  (minibuffer-allow-text-properties t))
+	  (minibuffer-allow-text-properties t)
+	  (read-regexp--syntax (and isearch-regexp
+				    (if isearch-new-pcre 'pcre 'emacs))))
      (setq isearch-new-string
-	   (minibuffer-with-setup-hook
-               (minibuffer-lazy-highlight-setup)
-             (read-from-minibuffer
-	      (isearch-message-prefix nil isearch-nonincremental)
-	      (cons isearch-string (1+ (or (isearch-fail-pos)
-					   (length isearch-string))))
-	      minibuffer-local-isearch-map nil
-	      (if isearch-regexp
-		  (cons 'regexp-search-ring
-		        (1+ (or regexp-search-ring-yank-pointer -1)))
-	        (cons 'search-ring
-		      (1+ (or search-ring-yank-pointer -1))))
-	      nil t))
-	   isearch-new-message
+	   (minibuffer-with-setup-hook #'read-regexp--setup
+	     (minibuffer-with-setup-hook
+		 (minibuffer-lazy-highlight-setup
+		  :transform (lambda (string)
+			       (search--set-pcre
+				string (eq read-regexp--syntax 'pcre))))
+	       (read-from-minibuffer
+		(isearch-message-prefix nil isearch-nonincremental)
+		(cons isearch-string (1+ (or (isearch-fail-pos)
+					     (length isearch-string))))
+		minibuffer-local-isearch-map nil
+		(if isearch-regexp
+		    (cons 'regexp-search-ring
+			  (1+ (or regexp-search-ring-yank-pointer -1)))
+		  (cons 'search-ring
+			(1+ (or search-ring-yank-pointer -1))))
+		nil t))))
+     (when isearch-regexp
+       (setq isearch-new-pcre (eq read-regexp--syntax 'pcre)
+	     isearch-new-string (search--set-pcre isearch-new-string
+						  isearch-new-pcre)))
+     (setq isearch-new-message
 	   (mapconcat #'isearch-text-char-description
 		      isearch-new-string)))))
 
@@ -1964,6 +2067,7 @@ Use `isearch-exit' to quit without signaling."
 		  (mapconcat #'isearch-text-char-description
 			     isearch-string)
 		  isearch-case-fold-search isearch-last-case-fold-search)
+	    (isearch--update-pcre-from-string isearch-string)
 	    ;; After taking the last element, adjust ring to previous one.
 	    (isearch-ring-adjust1 nil))
 	;; If already have what to search for, repeat it.
@@ -2165,6 +2269,18 @@ Turning on character-folding turns off regexp mode.")
   (setq isearch-regexp (not isearch-regexp))
   (if isearch-regexp (setq isearch-regexp-function nil)))
 
+(isearch-define-mode-toggle pcre "p" nil "\
+In a regexp search, change between the syntax of PCRE and of Emacs regexps.
+In another search, turn on regexp mode with the syntax of PCRE."
+  (unless (pcre-available-p)
+    (user-error "This Emacs was built without PCRE2"))
+  (setq isearch-pcre (not (and isearch-regexp isearch-pcre))
+        isearch-regexp t
+        isearch-regexp-function nil)
+  ;; Like regexp mode, the syntax stays the same after DEL.
+  (dolist (state isearch-cmds)
+    (setf (isearch--state-pcre state) isearch-pcre)))
+
 (defvar isearch-message-properties minibuffer-prompt-properties
   "Text properties that are added to the isearch prompt.")
 
@@ -2182,13 +2298,17 @@ The optional argument SECONDS overrides the number of seconds."
 (isearch-define-mode-toggle lax-whitespace " " nil
   "In ordinary search, toggles the value of the variable
 `isearch-lax-whitespace'.  In regexp search, toggles the
-value of the variable `isearch-regexp-lax-whitespace'."
+value of the variable `isearch-regexp-lax-whitespace', which has
+no effect on a PCRE regexp."
   (isearch--momentary-message
-   (if (if isearch-regexp
-           (setq isearch-regexp-lax-whitespace (not isearch-regexp-lax-whitespace))
-         (setq isearch-lax-whitespace (not isearch-lax-whitespace)))
-       "match spaces loosely"
-     "match spaces literally")))
+   (cond
+    ((and isearch-regexp isearch-pcre)
+     "PCRE regexps always match spaces literally")
+    ((if isearch-regexp
+         (setq isearch-regexp-lax-whitespace (not isearch-regexp-lax-whitespace))
+       (setq isearch-lax-whitespace (not isearch-lax-whitespace)))
+     "match spaces loosely")
+    (t "match spaces literally"))))
 
 (isearch-define-mode-toggle case-fold "c" nil
   "Toggles the value of the variable `isearch-case-fold-search'."
@@ -2223,10 +2343,15 @@ the beginning or the end of the string matches arbitrary whitespace.
 Otherwise if LAX is non-nil, the beginning or the end of the string
 need not match a word boundary.
 
+If STRING is a PCRE regexp, return one for matches of it that start and
+end on a word boundary.
+
 Used in `word-search-forward', `word-search-backward',
 `word-search-forward-lax', `word-search-backward-lax'."
   (cond
    ((equal string "") "")
+   ((pcre-regexp-p string)
+    (concat #"\b(?:" string (if lax #")" #")\b")))
    ((string-match-p "\\`\\W+\\'" string) "\\W+")
    (t (concat
        (if (string-match-p "\\`\\W" string) "\\W+"
@@ -2413,7 +2538,11 @@ type \\[help-command] at that time."
   (interactive
    (list current-prefix-arg))
   (barf-if-buffer-read-only)
-  (if regexp-flag (setq isearch-regexp t))
+  (when regexp-flag
+    (setq isearch-regexp t)
+    ;; The string of a word search is not a regexp.
+    (unless isearch-regexp-function
+      (isearch--update-string-syntax)))
   (let ((case-fold-search isearch-case-fold-search)
 	;; set `search-upper-case' to nil to not call
 	;; `isearch-no-upper-case-p' in `perform-replace'
@@ -2643,7 +2772,7 @@ If search string is empty, just beep."
   (if (and isearch-case-fold-search
 	   (eq 'not-yanks search-upper-case))
       (setq string (downcase string)))
-  (if isearch-regexp (setq string (regexp-quote string)))
+  (if isearch-regexp (setq string (isearch--regexp-quote string)))
   ;; Don't move cursor in reverse search.
   (setq isearch-yank-flag t)
   (isearch-process-search-string
@@ -2663,7 +2792,7 @@ If search string is empty, just beep."
      (if (and isearch-case-fold-search
               (eq 'not-yanks search-upper-case))
          (setq string (downcase string)))
-     (if isearch-regexp (setq string (regexp-quote string)))
+     (if isearch-regexp (setq string (isearch--regexp-quote string)))
      (setq isearch-yank-flag t)
      (setq isearch-new-string (concat isearch-string string)
            isearch-new-message
@@ -2872,6 +3001,7 @@ The command accepts Unicode names like \"smiling face\" or
 
 (defun isearch-search-and-update ()
   "Do the search and update the display."
+  (isearch--update-string-syntax)
   (when (or isearch-success
 	    ;; Unsuccessful regexp search may become successful by
 	    ;; addition of characters which make isearch-string valid
@@ -2942,7 +3072,8 @@ Respects \\[isearch-repeat-forward] and \\[isearch-repeat-backward] by \
 stopping at `isearch-barrier' as needed.
 
 Do nothing if a backslash is escaping the liberalizing character.
-If WANT-BACKSLASH is non-nil, invert this behavior (for \\} and \\|).
+If WANT-BACKSLASH is non-nil, invert this behavior (for \\} and \\|,
+which have no backslash in PCRE syntax).
 
 Do nothing if regexp has recently been invalid unless optional
 ALLOW-INVALID non-nil.
@@ -2980,8 +3111,11 @@ to the barrier."
 			  ;; the barrier anyway because it's all optional.
 			  (if (isearch-backslash
 			       (isearch--state-string (car previous)))
-			      (eq lchar ?\})
-			    (memq lchar '(?* ?? ?+))))))
+			      (and (eq lchar ?\}) (not isearch-pcre))
+			    (or (memq lchar '(?* ?? ?+))
+				(and isearch-pcre
+				     (or (eq lchar ?\})
+					 (isearch--pcre-partial-p string))))))))
 	  (setq stack previous previous (cdr previous) frame (car stack)))
 	(when stack
 	  ;; `stack' now refers the most recent valid regexp that is not at
@@ -3293,7 +3427,7 @@ See more for options in `search-exit-option'."
      (when (not (eq isearch-pre-move-point (point)))
        (let ((string (buffer-substring-no-properties
                       (or isearch-other-end isearch-opoint) (point))))
-         (if isearch-regexp (setq string (regexp-quote string)))
+         (if isearch-regexp (setq string (isearch--regexp-quote string)))
          (setq isearch-string string)
          (setq isearch-message (mapconcat #'isearch-text-char-description
                                           string))
@@ -3346,12 +3480,13 @@ With argument, add COUNT copies of the character."
   "Add CHAR to the search string, COUNT times.
 Search is updated accordingly."
   ;; * and ? are special in regexps when not preceded by \.
-  ;; } and | are special in regexps when preceded by \.
+  ;; } and | are special in regexps when preceded by \, or in PCRE
+  ;; syntax when not preceded by it.
   ;; Nothing special for + because it matches at least once.
   (cond
    ((memq char '(?* ??)) (isearch-fallback nil))
-   ((eq   char ?\})      (isearch-fallback t t))
-   ((eq   char ?|)       (isearch-fallback t nil t)))
+   ((eq   char ?\})      (isearch-fallback (not isearch-pcre) t))
+   ((eq   char ?|)       (isearch-fallback (not isearch-pcre) nil t)))
 
   ;; Append the char(s) to the search string,
   ;; update the message and re-search.
@@ -3520,8 +3655,8 @@ the word mode."
                 (or (get regexp-function 'isearch-message-prefix)
                     "")))
           ;; 3. Else if `isearch-regexp' is non-nil, set description
-          ;;    to "regexp ".
-          (isearch-regexp "regexp ")
+          ;;    to "regexp " or "PCRE ".
+          (isearch-regexp (if isearch-pcre "PCRE " "regexp "))
           ;; 4. Else if we're in literal mode (and if the default
           ;;    mode is also not literal), describe it.
           ((functionp search-default-mode) "literal ")
@@ -3730,6 +3865,7 @@ Optional third argument, if t, means if fail just return nil (no error).
 
 (defun isearch-search ()
   "Do the search with the current search string."
+  (isearch--update-string-syntax)
   (if (and (eq isearch-case-fold-search t) search-upper-case)
       (setq isearch-case-fold-search
 	    (isearch-no-upper-case-p isearch-string isearch-regexp)))
@@ -3765,9 +3901,14 @@ Optional third argument, if t, means if fail just return nil (no error).
     (invalid-regexp
      (setq isearch-error (car (cdr lossage)))
      (cond
-      ((string-match
-	"\\`Premature \\|\\`Unmatched "
-	isearch-error)
+      ((or (string-match
+	    (concat "\\`Premature \\|\\`Unmatched "
+		    ;; Messages of PCRE2.
+		    "\\|[Mm]issing\\|expected\\|\\`Malformed \\|followed by"
+		    "\\|at end of pattern")
+	    isearch-error)
+	   (and (pcre-regexp-p isearch-string)
+		(isearch--pcre-partial-p isearch-string)))
        (setq isearch-error "incomplete input"))
       ((and (not isearch-regexp)
 	    (string-match "\\`Regular expression too big" isearch-error))
@@ -3787,6 +3928,16 @@ Optional third argument, if t, means if fail just return nil (no error).
     (error
      ;; stack overflow in regexp search.
      (setq isearch-error (format "%s" lossage))))
+
+  ;; The start of a quantifier, such as `{2', is literal text that need not
+  ;; occur in the buffer.
+  (when (and (not (or isearch-success isearch-error))
+	     (not (equal isearch-string
+			 (isearch--state-string (car isearch-cmds))))
+	     (isearch--in-quantifier-p))
+    (setq isearch-success (isearch--state-success (car isearch-cmds))
+	  isearch-error "incomplete input")
+    (goto-char (isearch--state-point (car isearch-cmds))))
 
   (unless isearch-success
     ;; Ding if failed this time after succeeding last time.
@@ -3949,7 +4100,33 @@ of what `isearch-range-invisible' says."
 (defun isearch-no-upper-case-p (string regexp-flag)
   "Return t if there are no upper case chars in STRING.
 If REGEXP-FLAG is non-nil, disregard letters preceded by `\\' (but not `\\\\')
-since they have special meaning in a regexp."
+since they have special meaning in a regexp.  In a PCRE regexp, disregard
+also the names of groups and other letters that do not stand for
+themselves."
+  (if (and regexp-flag (pcre-regexp-p string))
+      (isearch--pcre-no-upper-case-p string)
+    (isearch--no-upper-case-p string regexp-flag)))
+
+(defun isearch--pcre-no-upper-case-p (regexp)
+  "Return t if there are no upper case chars in the PCRE regexp REGEXP.
+Classes such as [:upper:] and \\p{Lu} count as upper case."
+  (let ((case-fold-search nil))
+    (not (or (string-match-p #"\[:\^?(?:upp|low)er:]|\\[pP]\{\^?L[ult]\}"
+                             regexp)
+             (string-match-p
+              #"[[:upper:]]"
+              (replace-regexp-in-string
+               #"(?x)
+                 \\ (?: [pPxoN] \{ [^{}]* \}? | [pP] . | x [[:xdigit:]]{0,2}
+                      | [gk] (?: \{ [^{}]* \}? | < [^<>]* >? | ' [^']* '? )
+                      | c . | . )
+                 | \( \? (?: P? < [[:word:]]+ >? | ' [[:word:]]+ '?
+                          | P [=>] [[:word:]]* | & [[:word:]]+
+                          | \( [^()]* \)? | [[:alpha:]^-]+ )
+                 | \( \* [[:word:]:=]+"
+               "" (substring-no-properties regexp) t t))))))
+
+(defun isearch--no-upper-case-p (string regexp-flag)
   (let (quote-flag (i 0) (len (length string)) found)
     (while (and (not found) (< i len))
       (let ((char (aref string i)))
@@ -4154,6 +4331,8 @@ by other Emacs features."
 		          isearch-invisible))
 		 (not (eq isearch-lazy-highlight-regexp
 			  isearch-regexp))
+		 (not (eq (pcre-regexp-p isearch-lazy-highlight-last-string)
+			  (pcre-regexp-p isearch-string)))
 		 (not (eq isearch-lazy-highlight-regexp-function
 			  isearch-regexp-function))
 		 (not (eq isearch-lazy-highlight-lax-whitespace
@@ -4752,6 +4931,8 @@ CASE-FOLD non-nil means the search was case-insensitive."
   (setq isearch-string string
 	isearch-message message
 	isearch-case-fold-search case-fold)
+  (when regexp
+    (setq isearch-pcre (pcre-regexp-p string)))
   (isearch-search)
   (isearch-push-state)
   (isearch-update))
