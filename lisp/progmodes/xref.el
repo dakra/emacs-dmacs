@@ -927,12 +927,13 @@ some of the references to the identifiers."
   (interactive
    (let* ((fr
            (if current-prefix-arg
-               (read-regexp "Query-replace (regexp)" ".*")
+               (read-regexp "Query-replace (regexp)" ".*" nil t)
              ".*"))
           (prompt (if current-prefix-arg
                       (format "Query-replace (regexp) %s with: " fr)
                     "Query-replace all matches with: ")))
-     (list fr (read-regexp prompt))))
+     (list fr (query-replace--unescape (read-regexp prompt)
+                                       (query-replace--regexp-flag fr t)))))
   (let* (item xrefs iter)
     (save-excursion
       (while (setq item (xref--search-property 'xref-item))

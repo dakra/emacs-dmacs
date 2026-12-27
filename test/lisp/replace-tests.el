@@ -486,7 +486,8 @@ Each element has the format:
         (delete-region (point-min) (point-max))
         (insert (nth 0 case))
         (goto-char (point-min))
-        (execute-kbd-macro (kbd (nth 1 case)))
+        (let ((search-pcre nil))
+          (execute-kbd-macro (kbd (nth 1 case))))
         (should (equal (buffer-string) (nth 2 case)))))))
 
 (ert-deftest query-replace-tests ()

@@ -21,6 +21,9 @@ fixes and speed-ups.
 - **Multiple cursors** that are part of the command loop and of redisplay:
   edits, motion, kill ring and undo work at all of them, and they look and
   blink like the main one.  See [Multiple cursors](#multiple-cursors).
+- **Perl-compatible regexps** (PCRE), 2 to 20 times as fast as those of
+  Emacs: `C-M-s (foo|bar)\d+`, and `#"(foo|bar)\d+"` in Lisp code.  See
+  [Regexps](#regexps).
 - **More than 100 fixes and speed-ups** in Emacs itself, over 20 of them for
   crashes and freezes and over 25 for wrong display.  For example, GNU
   Emacs can crash on a folded line in a buffer with non-ASCII text, show
@@ -388,3 +391,30 @@ nor point run once; list those that should run at all cursors in
 
 The node `(elisp) Multiple Cursors` in the manual describes what packages
 can do to support them.
+
+## Regexps
+
+Commands that read a regexp to search buffers with take one in the syntax
+of Perl, which [PCRE2](https://www.pcre.org) implements: Isearch
+(`C-M-s`), `query-replace-regexp` (`C-M-%`), `occur`, `flush-lines`,
+`highlight-regexp`, the RE Builder, the commands of Dired and Ibuffer that
+mark by regexp, `project-search` and others.  Commands that pass the regexp
+to another program, such as `project-find-regexp`, do not.
+
+- `M-s p` changes between PCRE and Emacs syntax, during a search and while
+  you type a regexp in the minibuffer.
+- `(setopt search-pcre nil)` makes Emacs syntax the default.
+- In the replacement text, `\1` and `\&` stand for a group and the match, as
+  always in Emacs.
+
+In Lisp code, `#"..."` is a PCRE regexp.  Backslashes are not doubled in
+it, and all search functions accept it:
+
+```elisp
+(re-search-forward #"(?<key>\w+)\s*=\s*(\d+)(?=px)")
+(string-match (concat #"^\s*" (pcre-quote name) #"\b") line)
+```
+
+Regexps in user options and in the Lisp code of Emacs have Emacs syntax.
+Another Emacs cannot read a file with `#"..."` in it.  The manual has the
+details, in the node `(elisp) PCRE Regexps`.

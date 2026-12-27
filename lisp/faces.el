@@ -1460,7 +1460,7 @@ If REGEXP is non-nil, list only those faces with names matching
 this regular expression.  When called interactively with a prefix
 argument, prompt for a regular expression using `read-regexp'."
   (interactive (list (and current-prefix-arg
-                          (read-regexp "List faces matching regexp"))))
+                          (read-regexp "List faces matching regexp" nil nil t))))
   (let ((all-faces (zerop (length regexp)))
 	(frame (selected-frame))
 	(max-length 0)

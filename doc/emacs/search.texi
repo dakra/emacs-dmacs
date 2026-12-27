@@ -906,6 +906,26 @@ provides both incremental and nonincremental ways to search for a
 match for a regexp.  The syntax of regular expressions is explained in
 the next section.
 
+@cindex PCRE regexps
+@vindex search-pcre
+@kindex M-s p @r{(Incremental Search)}
+@findex isearch-toggle-pcre
+@findex read-regexp-toggle-pcre
+  There are two kinds of syntax.  If Emacs was built with the library
+PCRE2, incremental regexp search, regexp replacement
+(@pxref{Query Replace}) and commands such as @kbd{M-x occur}
+(@pxref{Other Repeating Search}) read a regexp in the syntax of Perl, as
+the manual page @code{pcre2pattern} describes it: for example,
+@samp{(foo|bar)\d+}, where Emacs syntax has
+@samp{\(foo\|bar\)[0-9]+}.  @xref{PCRE Regexps,,, elisp, The Emacs Lisp
+Reference Manual}, for how they behave in Emacs.  Type @kbd{M-s p} during
+an incremental search (@code{isearch-toggle-pcre}) or while entering the
+regexp in the minibuffer (@code{read-regexp-toggle-pcre}) to change
+between the two.  In an incremental search, the prompt says @samp{PCRE}
+or @samp{Regexp}.  To make Emacs syntax the default, set
+@code{search-pcre} to @code{nil}.  The examples in this manual, and
+regexps in user options, have Emacs syntax.
+
 @table @kbd
 @item C-M-s
 Begin incremental regexp search (@code{isearch-forward-regexp}).
@@ -1678,7 +1698,9 @@ M-x replace-regexp @key{RET} \(c[ad]+r\)-safe @key{RET} \1 @key{RET}
 
 @noindent
 performs the inverse transformation.  To include a @samp{\} in the
-text to replace with, you must enter @samp{\\}.
+text to replace with, you must enter @samp{\\}.  If @var{regexp} is in
+PCRE syntax, @samp{\n} in @var{newstring} stands for a newline and
+@samp{\t} for a tab.
 
   If you want to enter part of the replacement string by hand each
 time, use @samp{\?} in the replacement string.  Each replacement will

@@ -312,6 +312,7 @@ If AUTO-SAVE is non-nil, compare the saved contents to the one last saved,
           (print-level nil)
           (print-quoted t)
           (print-circle t)
+          (print-pcre-syntax nil)  ; For other versions of Emacs.
           ;; Deduplicate the list of variables by alias (bug#81988).
           (vars (delete-dups
                  (mapcar #'indirect-variable
