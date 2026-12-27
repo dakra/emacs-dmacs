@@ -7787,7 +7787,9 @@ Interactively, prompt for REGEXP.
 Ignores buffers whose names start with a space, unless optional
 prefix argument INTERNAL-TOO(interactively, the prefix argument)
 is non-nil.  Asks before killing each buffer, unless NO-ASK is non-nil."
-  (interactive "sKill buffers matching this regular expression: \nP")
+  (interactive (list (read-regexp "Kill buffers matching this regular expression: "
+                                  nil nil t)
+                     current-prefix-arg))
   (dolist (buffer (buffer-list))
     (let ((name (buffer-name buffer)))
       (when (and name (not (string-equal name ""))
@@ -7803,7 +7805,9 @@ before killing each buffer.
 Ignores buffers whose names start with a space, unless the
 optional argument INTERNAL-TOO (interactively, the prefix argument)
 is non-nil."
-  (interactive "sKill buffers matching this regular expression: \nP")
+  (interactive (list (read-regexp "Kill buffers matching this regular expression: "
+                                  nil nil t)
+                     current-prefix-arg))
   (kill-matching-buffers regexp internal-too t))
 
 

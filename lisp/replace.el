@@ -58,7 +58,8 @@ it will match any sequence matched by the regexp `search-whitespace-regexp'."
 (defcustom replace-regexp-lax-whitespace nil
   "Non-nil means `query-replace-regexp' matches a sequence of whitespace chars.
 When you enter a space or spaces in the regexps to be replaced,
-it will match any sequence matched by the regexp `search-whitespace-regexp'."
+it will match any sequence matched by the regexp `search-whitespace-regexp'.
+This has no effect on PCRE regexps."
   :type 'boolean
   :group 'matching
   :version "24.3")
@@ -205,6 +206,14 @@ See `replace-regexp'.")
                     string)))))
   string)
 
+(defvar read-regexp--syntax nil
+  "Syntax of the regexp that `read-regexp' is reading, `pcre' or `emacs'.
+It is nil if the caller of `read-regexp' does not accept PCRE regexps.")
+
+(defvar read-regexp-inhibit-pcre nil
+  "Non-nil means `read-regexp' reads only regexps in Emacs syntax.
+Commands can bind this to call functions that would accept a PCRE regexp.")
+
 (defun query-replace--split-string (string)
   "Split string STRING at a substring with property `separator'."
   (let* ((length (length string))
@@ -245,6 +254,11 @@ Prompt with PROMPT.  REGEXP-FLAG non-nil means the response should be a regexp.
 The return value can also be a pair (FROM . TO) indicating that the user
 wants to replace FROM with TO."
   (let* ((history-add-new-input nil)
+         (defaults
+          (if (and regexp-flag read-regexp-inhibit-pcre)
+              (seq-remove (lambda (from-to) (pcre-regexp-p (car from-to)))
+                          query-replace-defaults)
+            query-replace-defaults))
          (separator-string
           (when query-replace-from-to-separator
             ;; Check if the first non-whitespace char is displayable
@@ -266,7 +280,7 @@ wants to replace FROM with TO."
                        (concat (query-replace-descr (car from-to))
                                separator
                                (query-replace-descr (cdr from-to))))
-                     query-replace-defaults))
+                     defaults))
            (symbol-value query-replace-from-history-variable)))
          (minibuffer-allow-text-properties t) ; separator uses text-properties
          (default (when (and query-replace-read-from-default (not regexp-flag))
@@ -274,15 +288,13 @@ wants to replace FROM with TO."
          (prompt
           (cond ((and query-replace-read-from-regexp-default regexp-flag) prompt)
                 (default (format-prompt prompt default))
-                ((and query-replace-defaults separator)
+                ((and defaults separator)
                  (format-prompt prompt (car minibuffer-history)))
-                (query-replace-defaults
+                (defaults
                  (format-prompt
                   prompt (format "%s -> %s"
-                                 (query-replace-descr
-                                  (caar query-replace-defaults))
-                                 (query-replace-descr
-                                  (cdar query-replace-defaults)))))
+                                 (query-replace-descr (caar defaults))
+                                 (query-replace-descr (cdar defaults)))))
                 (t (format-prompt prompt nil))))
          (from
           ;; The save-excursion here is in case the user marks and copies
@@ -300,7 +312,7 @@ wants to replace FROM with TO."
                        (string-remove-suffix ": " prompt)
                      prompt)
                    query-replace-read-from-regexp-default
-                   'minibuffer-history)
+                   'minibuffer-history t)
                 (read-from-minibuffer
                  prompt nil query-replace-read-map nil nil
                  (if default
@@ -309,16 +321,22 @@ wants to replace FROM with TO."
                    (query-replace-read-from-suggestions))
                  t)))))
          (to))
-    (if (and (zerop (length from)) query-replace-defaults (not default))
-        (cons (caar query-replace-defaults)
+    (if (and (zerop (length from)) defaults (not default))
+        (cons (if regexp-flag
+                  (caar defaults)
+                (search--set-pcre (caar defaults) nil))
               (query-replace-compile-replacement
-               (cdar query-replace-defaults) regexp-flag))
+               (cdar defaults) (query-replace--regexp-flag
+                                (caar defaults) regexp-flag)))
       (setq from (or (and (zerop (length from)) default)
                      (query-replace--split-string from)))
       (when (consp from) (setq to (cdr from) from (car from)))
+      (unless regexp-flag
+        (setq from (search--set-pcre from nil)))
       (add-to-history query-replace-from-history-variable from nil t)
       ;; Warn if user types \n or \t, but don't reject the input.
       (and regexp-flag
+           (not (pcre-regexp-p from))
            (string-match "\\(\\`\\|[^\\]\\)\\(\\\\\\\\\\)*\\(\\\\[nt]\\)" from)
            (let ((match (match-string 3 from)))
              (cond
@@ -331,7 +349,13 @@ wants to replace FROM with TO."
           from
         (add-to-history query-replace-to-history-variable to nil t)
         (add-to-history 'query-replace-defaults (cons from to) nil t)
-        (cons from (query-replace-compile-replacement to regexp-flag))))))
+        (cons from (query-replace-compile-replacement
+                    to (query-replace--regexp-flag from regexp-flag)))))))
+
+(defun query-replace--regexp-flag (from regexp-flag)
+  "Return `pcre' if REGEXP-FLAG is non-nil and FROM is a PCRE regexp.
+Otherwise return REGEXP-FLAG."
+  (if (and regexp-flag (pcre-regexp-p from)) 'pcre regexp-flag))
 
 (defconst query-replace-eval-replacement-regexp
   "\\(\\`\\|[^\\]\\)\\(\\\\\\\\\\)*\\\\[,#]"
@@ -341,9 +365,10 @@ have to be converted to Lisp by `query-replace-compile-replacement'.")
 
 (defun query-replace-compile-replacement (to regexp-flag)
   "Maybe convert a regexp replacement TO to Lisp.
-REGEXP-FLAG non-nil means TO is a regexp.
+REGEXP-FLAG non-nil means TO is a regexp.  If it is `pcre', \\n and \\t
+in TO stand for a newline and a tab.
 Returns a list suitable for `perform-replace' if necessary,
-the original string if not."
+a string if not."
   (if (and regexp-flag
 	   (string-match query-replace-eval-replacement-regexp to))
       (let (pos list char)
@@ -373,12 +398,30 @@ the original string if not."
 		       (setq to (substring to end)))))
 	      (string-match query-replace-eval-replacement-regexp to)))
 	(setq to (nreverse (delete "" (cons to list))))
+	(setq to (mapcar (lambda (part)
+			   (if (stringp part)
+			       (query-replace--unescape part regexp-flag)
+			     part))
+			 to))
 	(replace-match-string-symbols to)
 	(cons #'replace-eval-replacement
 	      (if (cdr to)
 		  (cons 'concat to)
 		(car to))))
-    to))
+    (query-replace--unescape to regexp-flag)))
+
+(defun query-replace--unescape (string regexp-flag)
+  "Return STRING with a newline for \\n and a tab for \\t.
+If REGEXP-FLAG is not `pcre', return STRING itself."
+  (if (eq regexp-flag 'pcre)
+      (replace-regexp-in-string "\\\\."
+                                (lambda (escape)
+                                  (pcase escape
+                                    ("\\n" "\n")
+                                    ("\\t" "\t")
+                                    (_ escape)))
+                                string t t)
+    string))
 
 
 (defvar replace-preview-overlays nil
@@ -451,7 +494,9 @@ Value is either a cons cell of the two strings to show in preview, or nil."
       (cons from (substring-no-properties contents))
     (let ((split (query-replace--split-string contents)))
       (when (consp split)
-	(cons (substring-no-properties (car split)) (cdr split))))))
+	(cons (search--set-pcre (substring-no-properties (car split))
+				(eq read-regexp--syntax 'pcre))
+	      (cdr split))))))
 
 (defun replace-preview-update (from to regexp-flag delimited-flag case-fold
 				    &optional start end)
@@ -567,7 +612,11 @@ from point to the beginning of the buffer instead of to its end."
 				 replacement)))
 			  (replace-preview-cleanup)
 			(replace-preview-update
-			 search replacement regexp-flag delimited-flag
+			 search
+			 (query-replace--unescape
+			  replacement
+			  (query-replace--regexp-flag search regexp-flag))
+			 regexp-flag delimited-flag
 			 (if (and case-fold-search search-upper-case)
 			     (isearch-no-upper-case-p search regexp-flag)
 			   case-fold-search)
@@ -604,7 +653,7 @@ FROM when previewing the replacement (see `query-replace-show-preview')."
        (add-to-history query-replace-to-history-variable to nil t)
        (add-to-history 'query-replace-defaults (cons from to) nil t)
        to))
-   regexp-flag))
+   (query-replace--regexp-flag from regexp-flag)))
 
 (defun query-replace-read-args (prompt regexp-flag &optional noerror no-highlight)
   (unless noerror
@@ -640,7 +689,10 @@ FROM when previewing the replacement (see `query-replace-show-preview')."
 	                                          #'char-fold-to-regexp))
                         :transform (lambda (string)
                                      (let* ((split (query-replace--split-string string))
-                                            (from-string (if (consp split) (car split) split)))
+                                            (from-string
+                                             (search--set-pcre
+                                              (if (consp split) (car split) split)
+                                              (eq read-regexp--syntax 'pcre))))
                                        (when (and case-fold-search search-upper-case)
 	                                 (setq isearch-case-fold-search
                                                (isearch-no-upper-case-p from-string regexp-flag)))
@@ -908,13 +960,14 @@ Arguments REGEXP, START, END, and REGION-NONCONTIGUOUS-P are passed to
 	    (region-noncontiguous-p (use-region-noncontiguous-p))))
   (interactive
    (let* ((from (read-regexp "Map query replace (regexp): " nil
-			     query-replace-from-history-variable))
+			     query-replace-from-history-variable t))
 	  (to (read-from-minibuffer
 	       (format "Query replace %s with (space-separated strings): "
 		       (query-replace-descr from))
 	       nil nil nil
 	       query-replace-to-history-variable from t)))
-     (list from to
+     (list from
+	   (query-replace--unescape to (query-replace--regexp-flag from t))
 	   (and current-prefix-arg
 		(prefix-numeric-value current-prefix-arg))
 	   (use-region-beginning) (use-region-end)
@@ -1126,15 +1179,20 @@ the last isearch regexp, the last isearch string, and the last
 replacement regexp.  `read-regexp' appends the list returned
 by this function to the end of values available via
 \\<minibuffer-local-map>\\[next-history-element]."
-  (list
-   (when (use-region-p)
-     (buffer-substring-no-properties
-      (region-beginning) (region-end)))
-   (find-tag-default-as-regexp)
-   (find-tag-default-as-symbol-regexp)
-   (car regexp-search-ring)
-   (regexp-quote (or (car search-ring) ""))
-   (car (symbol-value query-replace-from-history-variable))))
+  (let ((pcre (eq read-regexp--syntax 'pcre)))
+    (list
+     (when (use-region-p)
+       (search--set-pcre (buffer-substring-no-properties
+                          (region-beginning) (region-end))
+                         pcre))
+     (if pcre
+         (when-let* ((tag (find-tag-default)))
+           (pcre-quote tag))
+       (find-tag-default-as-regexp))
+     (find-tag-default-as-symbol-regexp)
+     (car regexp-search-ring)
+     (funcall (if pcre #'pcre-quote #'regexp-quote) (or (car search-ring) ""))
+     (car (symbol-value query-replace-from-history-variable)))))
 
 (defvar-keymap query-replace-read-map
   :parent minibuffer-local-map
@@ -1147,7 +1205,8 @@ by this function to the end of values available via
 
 (defvar-keymap read-regexp-map
   :parent query-replace-read-map
-  "M-s c" #'read-regexp-toggle-case-fold)
+  "M-s c" #'read-regexp-toggle-case-fold
+  "M-s p" #'read-regexp-toggle-pcre)
 
 (defvar read-regexp--case-fold nil)
 
@@ -1162,7 +1221,77 @@ by this function to the end of values available via
   (minibuffer-message "Case folding is now %s"
                       (if (eq read-regexp--case-fold 'fold) "on" "off")))
 
-(defun read-regexp (prompt &optional defaults history)
+(defun read-regexp-toggle-pcre ()
+  "Change the syntax of the regexp you are entering between PCRE and Emacs.
+The initial syntax is what `search-pcre' says."
+  (interactive)
+  (unless read-regexp--syntax
+    (user-error "This command does not accept PCRE regexps"))
+  (unless (pcre-available-p)
+    (user-error "This Emacs was built without PCRE2"))
+  (setq read-regexp--typed-syntax
+        (if (eq read-regexp--syntax 'pcre) 'emacs 'pcre))
+  (read-regexp--set-syntax read-regexp--typed-syntax))
+
+(defun read-regexp--set-syntax (syntax)
+  "Set `read-regexp--syntax' to SYNTAX in the minibuffer."
+  (unless (eq read-regexp--syntax syntax)
+    (setq read-regexp--syntax syntax)
+    ;; Update the highlighted matches and parentheses.
+    (run-hook-with-args 'before-change-functions (point-max) (point-max))
+    (run-hook-with-args 'after-change-functions (point-max) (point-max) 0)
+    (minibuffer-message "Regexp syntax is now %s"
+                        (if (eq syntax 'pcre) "PCRE" "Emacs"))))
+
+(defun read-regexp--any-syntax-p (regexp)
+  "Return non-nil if REGEXP means the same in PCRE and in Emacs syntax."
+  (and (not (string-search "\\" regexp))
+       (equal (regexp-quote regexp) (pcre-quote regexp))))
+
+(defvar-local read-regexp--typed-syntax nil
+  "Syntax of a regexp in this minibuffer that does not say which it has.")
+
+(defvar-local read-regexp--history-position nil
+  "Position in the minibuffer history after the last command.")
+
+(defun read-regexp--setup ()
+  "Prepare the minibuffer for history elements in PCRE and Emacs syntax."
+  (setq read-regexp--typed-syntax read-regexp--syntax
+        read-regexp--history-position minibuffer-history-position)
+  (add-hook 'post-command-hook #'read-regexp--post-command nil t))
+
+(defun read-regexp--post-command ()
+  "Change to the syntax of a regexp that was taken from the history.
+Change back when the minibuffer is empty."
+  (cond
+   ((= (minibuffer-prompt-end) (point-max))
+    (setq read-regexp--history-position minibuffer-history-position)
+    (read-regexp--set-syntax read-regexp--typed-syntax))
+   ((not (eql minibuffer-history-position read-regexp--history-position))
+    (setq read-regexp--history-position minibuffer-history-position)
+    (if (eql minibuffer-history-position 0)
+        (read-regexp--set-syntax read-regexp--typed-syntax)
+      (read-regexp--follow-history)))))
+
+(defun read-regexp--follow-history ()
+  "Change to the syntax of the regexp in the minibuffer.
+The regexp is an element of the history."
+  (let ((regexp (query-replace--split-string (minibuffer-contents)))
+        (pcre (get-text-property (minibuffer-prompt-end) 'pcre)))
+    (when (consp regexp)
+      (setq regexp (car regexp)))
+    (cond
+     ((read-regexp--any-syntax-p regexp)
+      (read-regexp--set-syntax read-regexp--typed-syntax))
+     (read-regexp--syntax
+      (read-regexp--set-syntax (if pcre 'pcre 'emacs)))
+     (pcre
+      (minibuffer-message "This command does not accept PCRE regexps")))
+    ;; Moving in the history comes back to a regexp at position zero.
+    (when (eql minibuffer-history-position 0)
+      (setq read-regexp--typed-syntax read-regexp--syntax))))
+
+(defun read-regexp (prompt &optional defaults history pcre)
   "Read and return a regular expression as a string.
 Prompt with the string PROMPT.  If PROMPT ends in \":\" (followed by
 optional whitespace), use it as-is.  Otherwise, add \": \" to the end,
@@ -1204,6 +1333,11 @@ sensitivity, the returned string will have a text property named
 `inhibit-fold'.  (It's up to the caller of `read-regexp' to
 respect this or not; see `read-regexp-case-fold-search'.)
 
+If PCRE is non-nil, the user can enter a PCRE regexp, and does so by
+default if `search-pcre' is non-nil.  It is returned as a string that
+the search functions treat as such, see `pcre'.  Use this if the regexp
+is not combined with others in Emacs syntax or given to a program.
+
 This command uses the `read-regexp-map' keymap while reading the
 regexp from the user."
   (let* ((defaults
@@ -1215,29 +1349,49 @@ regexp from the user."
 		((functionp (or read-regexp-defaults-function defaults))
 		 (funcall (or read-regexp-defaults-function defaults))))
 	     defaults))
+	 (pcre (and pcre (not read-regexp-inhibit-pcre)))
+	 (read-regexp--syntax (and pcre (if (search-pcre-p) 'pcre 'emacs)))
+	 (defaults (if pcre
+		       defaults
+		     (seq-remove #'pcre-regexp-p (ensure-list defaults))))
 	 (default     (if (consp defaults) (car defaults) defaults))
 	 (suggestions (if (listp defaults) defaults (list defaults)))
 	 (suggestions (append suggestions (read-regexp-suggestions)))
 	 (suggestions (delete-dups (delq nil (delete "" suggestions))))
+	 (suggestions (if pcre
+			  suggestions
+			(seq-remove (lambda (regexp)
+				      (and (pcre-regexp-p regexp)
+					   (not (read-regexp--any-syntax-p
+						 regexp))))
+				    suggestions)))
 	 ;; Do not automatically add default to the history for empty input.
 	 (history-add-new-input nil)
          ;; `read-regexp--case-fold' dynamically bound and may be
          ;; altered by `M-c'.
          (read-regexp--case-fold case-fold-search)
-	 (input (read-from-minibuffer
-                 (if (string-match-p ":[ \t]*\\'" prompt)
-                     prompt
-                   (format-prompt prompt (and (length> default 0)
-                                              (query-replace-descr default))))
-		 nil read-regexp-map
-                 nil (or history 'regexp-history) suggestions t))
+	 (input (minibuffer-with-setup-hook #'read-regexp--setup
+		  (read-from-minibuffer
+                   (if (string-match-p ":[ \t]*\\'" prompt)
+                       prompt
+                     (format-prompt prompt (and (length> default 0)
+						(query-replace-descr default))))
+		   nil read-regexp-map
+                   nil (or history 'regexp-history) suggestions t)))
          (result (if (equal input "")
 	             ;; Return the default value when the user enters
 	             ;; empty input.
                      default
-                   input)))
+                   (search--set-pcre input (eq read-regexp--syntax 'pcre)))))
     (when result
-      (add-to-history (or history 'regexp-history) result))
+      (let* ((history (or history 'regexp-history))
+             (last (and (not (eq history t))
+                        (car (symbol-value history)))))
+        (add-to-history history result nil
+                        ;; The same text in the other syntax is a new regexp.
+                        (and (equal last result)
+                             (not (eq (get-text-property 0 'pcre last)
+                                      (get-text-property 0 'pcre result)))))))
     (if (and result
              (or (eq read-regexp--case-fold 'fold)
                  (eq read-regexp--case-fold 'inhibit-fold)))
@@ -1261,7 +1415,7 @@ REGEXP is a string as returned by `read-regexp'."
   "Read arguments for `keep-lines' and friends.
 Prompt for a regexp with PROMPT.
 Value is a list, (REGEXP)."
-  (list (read-regexp prompt) nil nil t))
+  (list (read-regexp prompt nil nil t) nil nil t))
 
 (defun keep-lines (regexp &optional rstart rend interactive)
   "Delete all lines except those containing matches for REGEXP.
@@ -2063,7 +2217,7 @@ which means to discard all text properties."
          (regexp (read-regexp (if perform-collect
                                   "Collect strings matching regexp"
                                 "List lines matching regexp")
-                              'regexp-history-last)))
+                              'regexp-history-last nil t)))
     (list regexp
 	  (if perform-collect
 	      ;; Perform collect operation
@@ -2221,7 +2375,8 @@ See also `multi-occur'."
 	    (read-regexp
 	     (if current-prefix-arg
 		 "List lines in buffers whose names match regexp: "
-	       "List lines in buffers whose filenames match regexp: "))))
+	       "List lines in buffers whose filenames match regexp: ")
+	     nil nil t)))
       (if (equal input "")
 	  default
 	input))
@@ -2956,6 +3111,9 @@ but coerced to the correct value of INTEGERS."
 		  new)))
       (match-data integers reuse t)))
 
+(defvar replace--regexp-flag nil
+  "What `query-replace--regexp-flag' returns for the current replacement.")
+
 (defun replace-match-maybe-edit (newtext fixedcase literal noedit match-data
                                  &optional backward)
   "Make a replacement with `replace-match', editing `\\?'.
@@ -2975,14 +3133,16 @@ passed in.  If LITERAL is set, no checking is done, anyway."
     (while (string-match "\\(\\`\\|[^\\]\\)\\(\\\\\\\\\\)*\\(\\\\\\?\\)"
 			 newtext)
       (setq newtext
-	    (read-string "Edit replacement string: "
-                         (prog1
-                             (cons
-                              (replace-match "" t t newtext 3)
-                              (1+ (match-beginning 3)))
-                           (setq match-data
-                                 (replace-match-data
-                                  nil match-data match-data))))
+	    (query-replace--unescape
+	     (read-string "Edit replacement string: "
+                          (prog1
+                              (cons
+                               (replace-match "" t t newtext 3)
+                               (1+ (match-beginning 3)))
+                            (setq match-data
+                                  (replace-match-data
+                                   nil match-data match-data))))
+	     replace--regexp-flag)
 	    noedit nil)))
   (set-match-data match-data)
   (replace-match newtext fixedcase literal)
@@ -3216,6 +3376,8 @@ characters."
 	    case-fold-search))
          (nocasify (not (and case-replace case-fold-search)))
          (literal (or (not regexp-flag) (eq regexp-flag 'literal)))
+         (replace--regexp-flag
+          (query-replace--regexp-flag from-string regexp-flag))
          (search-string from-string)
          (real-match-data nil)       ; The match data for the current match.
          (next-replacement nil)
@@ -3682,13 +3844,15 @@ characters."
 						nil real-match-data
 						real-match-data)
 			       next-replacement
-			       (read-string
-                                (format "Edit replacement string%s: "
-                                        (if (eq def
-                                                'edit-replacement-exact-case)
-                                            " (exact case)"
-                                          ""))
-                                next-replacement)
+			       (query-replace--unescape
+				(read-string
+				 (format "Edit replacement string%s: "
+					 (if (eq def
+						 'edit-replacement-exact-case)
+					     " (exact case)"
+					   ""))
+				 next-replacement)
+				replace--regexp-flag)
 			       noedit nil)
 			 (if replaced
 			     (set-match-data real-match-data)

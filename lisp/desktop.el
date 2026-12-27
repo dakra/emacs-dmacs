@@ -984,6 +984,7 @@ Not all types of values are supported."
 	 (quote.sexp (desktop--v2s value))
 	 (quote (car quote.sexp))
 	 (print-quoted t)
+	 (print-pcre-syntax nil)  ; For other versions of Emacs.
 	 (txt (prin1-to-string (cdr quote.sexp))))
     (if (eq quote 'must)
 	(concat "'" txt)

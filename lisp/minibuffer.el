@@ -5582,6 +5582,28 @@ The latter is implemented in `touch-screen.el'."
 
 
 (defvar minibuffer-regexp-mode)
+(defvar read-regexp--syntax)
+
+(defun minibuffer--pcre-propertize ()
+  "Propertize parens and brackets of the PCRE regexp after point.
+Put punctuation `syntax-table' property on those that follow a backslash
+or are in a character alternative."
+  (let (in-char-alt-p)
+    (while (re-search-forward #"(\\.)|(\[:\w+:\])|[][(){}]" nil t)
+      (cond
+       ((match-beginning 1)
+        (put-text-property (match-beginning 0) (point) 'syntax-table '(3)))
+       ((match-beginning 2))
+       ((and (eq (char-before) ?\[) (not in-char-alt-p))
+        (setq in-char-alt-p t)
+        ;; An immediately following ] does not close it.
+        (when (looking-at #"\^?\]")
+          (goto-char (match-end 0))
+          (put-text-property (1- (point)) (point) 'syntax-table '(3))))
+       ((and (eq (char-before) ?\]) in-char-alt-p)
+        (setq in-char-alt-p nil))
+       ((or in-char-alt-p (eq (char-before) ?\]))
+        (put-text-property (1- (point)) (point) 'syntax-table '(3)))))))
 
 (defun minibuffer--regexp-propertize ()
   "In current minibuffer propertize parens and slashes in regexps.
@@ -5593,6 +5615,9 @@ and `blink-matching-paren' more user-friendly."
       (with-silent-modifications
         (remove-text-properties (point-min) (point-max) '(syntax-table nil))
         (goto-char (minibuffer-prompt-end))
+        (when (eq read-regexp--syntax 'pcre)
+          (minibuffer--pcre-propertize)
+          (goto-char (point-max)))
         (while (re-search-forward
                 (rx (| (group "\\\\")
                        (: "\\" (| (group (in "(){}"))

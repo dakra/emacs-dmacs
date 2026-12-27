@@ -259,7 +259,7 @@ can edit the string may be more convenient, and you can use the
 @code{read-string-from-buffer} function to do that.
 @end defun
 
-@defun read-regexp prompt &optional defaults history
+@defun read-regexp prompt &optional defaults history pcre
 This function reads a regular expression as a string from the
 minibuffer and returns it.  If the minibuffer prompt string
 @var{prompt} does not end in @samp{:} (followed by optional
@@ -331,6 +331,13 @@ typical usage pattern here might look like:
        (case-fold-search (read-regexp-case-fold-search regexp)))
   (re-search-forward regexp))
 @end lisp
+
+If the optional argument @var{pcre} is non-@code{nil}, the user can
+enter a PCRE regexp (@pxref{PCRE Regexps}), and does so by default if
+the user option @code{search-pcre} is non-@code{nil}.  Such a regexp is
+returned as a string that the search functions treat as PCRE@.  Do not
+use this argument if the regexp is combined with others in Emacs syntax,
+or passed to an external program.
 @end defun
 
 @defopt read-regexp-defaults-function

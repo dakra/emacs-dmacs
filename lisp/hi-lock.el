@@ -404,14 +404,17 @@ use overlays for highlighting.  If overlays are used, the
 highlighting will not update as you type."
   (interactive
    (list
-    (hi-lock-read-regexp "Regexp to highlight line")
+    (hi-lock-read-regexp "Regexp to highlight line" t)
     (hi-lock-read-face-name)))
   (or (facep face) (setq face 'hi-yellow))
   (unless hi-lock-mode (hi-lock-mode 1))
   (hi-lock-set-pattern
    ;; The \\(?:...\\) grouping construct ensures that a leading ^, +, * or ?
    ;; or a trailing $ in REGEXP will be interpreted correctly.
-   (concat "^.*\\(?:" regexp "\\).*\\(?:$\\)\n?") face nil nil
+   (if (pcre-regexp-p regexp)
+       (concat #"^.*(?:" regexp #").*$\n?")
+     (concat "^.*\\(?:" regexp "\\).*\\(?:$\\)\n?"))
+   face nil nil
    (if (and case-fold-search search-upper-case)
        (isearch-no-upper-case-p regexp t)
      case-fold-search)))
@@ -442,7 +445,7 @@ causes `font-lock-specified-p' to return non-nil, which means
 the major mode specifies support for Font Lock."
   (interactive
    (list
-    (hi-lock-read-regexp "Regexp to highlight")
+    (hi-lock-read-regexp "Regexp to highlight" t)
     (hi-lock-read-face-name)
     current-prefix-arg))
   (when (stringp face)
@@ -717,12 +720,12 @@ with completion and history."
       (add-to-list 'hi-lock-face-defaults face t))
     (intern face)))
 
-(defun hi-lock-read-regexp (prompt)
+(defun hi-lock-read-regexp (prompt &optional pcre)
   "Read font-lock pattern from the minibuffer and return it.
 
 The pattern is read using `read-regexp' with PROMPT and validated using
 `hi-lock-regexp-okay'.  If the region is active, use its content as the
-default value."
+default value.  PCRE is passed to `read-regexp'."
   (hi-lock-regexp-okay
    (read-regexp prompt
                 (if (use-region-p)
@@ -730,7 +733,8 @@ default value."
                         (buffer-substring (region-beginning)
                                           (region-end))
                       (deactivate-mark))
-                  'regexp-history-last))))
+                  'regexp-history-last)
+                nil pcre)))
 
 (defvar hi-lock-use-overlays nil
   "Whether to always use overlays instead of font-lock rules.
@@ -883,9 +887,11 @@ Apply the previous patterns after reverting the buffer."
   "Hash table used to hash cons regexps.")
 
 (defun hi-lock--hashcons (string)
-  "Return unique object equal to STRING."
-  (or (gethash string hi-lock--hashcons-hash)
-      (puthash string string hi-lock--hashcons-hash)))
+  "Return unique object equal to STRING, with the same regexp syntax."
+  (let ((object (gethash string hi-lock--hashcons-hash)))
+    (if (and object (eq (pcre-regexp-p object) (pcre-regexp-p string)))
+        object
+      (puthash string string hi-lock--hashcons-hash))))
 
 (defun hi-lock-unload-function ()
   "Unload the Hi-Lock library."

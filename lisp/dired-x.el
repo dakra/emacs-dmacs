@@ -546,7 +546,7 @@ files in the active region if `dired-mark-region' is non-nil."
   (interactive
    (list (read-regexp
           (format-prompt "Mark unmarked files matching regexp" "all")
-          nil 'dired-regexp-history)
+          nil 'dired-regexp-history t)
 	 nil current-prefix-arg nil)
    dired-mode)
   (let ((dired-marker-char (if unflag-p ?\s dired-marker-char)))

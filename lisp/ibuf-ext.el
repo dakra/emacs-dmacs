@@ -1785,7 +1785,7 @@ You can then feed the file name(s) to other commands with \\[yank]."
 ;;;###autoload
 (defun ibuffer-mark-by-name-regexp (regexp)
   "Mark all buffers whose name matches REGEXP."
-  (interactive "sMark by name (regexp): ")
+  (interactive (list (read-regexp "Mark by name (regexp): " nil nil t)))
   (ibuffer-mark-on-buffer
    (lambda (buf)
      (string-match regexp (buffer-name buf)))))
@@ -1810,7 +1810,7 @@ When BUF nil, default to the buffer at current line."
 ;;;###autoload
 (defun ibuffer-mark-by-mode-regexp (regexp)
   "Mark all buffers whose major mode matches REGEXP."
-  (interactive "sMark by major mode (regexp): ")
+  (interactive (list (read-regexp "Mark by major mode (regexp): " nil nil t)))
   (ibuffer-mark-on-buffer
    (lambda (buf)
      (with-current-buffer buf
@@ -1819,7 +1819,7 @@ When BUF nil, default to the buffer at current line."
 ;;;###autoload
 (defun ibuffer-mark-by-file-name-regexp (regexp)
   "Mark all buffers whose file name matches REGEXP."
-  (interactive (list (read-regexp "Mark by file name (regexp)")))
+  (interactive (list (read-regexp "Mark by file name (regexp)" nil nil t)))
   (ibuffer-mark-on-buffer
    (lambda (buf)
      (when-let* ((name (with-current-buffer buf (ibuffer-buffer-file-name))))
@@ -1833,7 +1833,7 @@ Optional arg ALL-BUFFERS, if non-nil, then search in all buffers.
 Otherwise buffers whose name matches an element of
 `ibuffer-never-search-content-name' or whose major mode is on
 `ibuffer-never-search-content-mode' are excluded."
-  (interactive (let ((reg (read-string "Mark by content (regexp): ")))
+  (interactive (let ((reg (read-regexp "Mark by content (regexp): " nil nil t)))
                  (list reg current-prefix-arg)))
   (ibuffer-mark-on-buffer
    (lambda (buf)
