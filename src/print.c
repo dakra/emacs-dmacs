@@ -1520,6 +1520,42 @@ if `print-circle' is nil.  */)
   return Qnil;
 }
 
+/* Return true if STRING is a PCRE regexp whose printed representation
+   can be #"...".  */
+
+static bool
+pcre_literal_p (Lisp_Object string)
+{
+  INTERVAL i = string_intervals (string);
+  if (!i)
+    return false;
+  for (i = find_interval (i, 0); i; i = next_interval (i))
+    if (! (CONSP (i->plist) && EQ (XCAR (i->plist), Qpcre)
+	   && EQ (Fcar (XCDR (i->plist)), Qt)
+	   && NILP (Fcdr (XCDR (i->plist)))))
+      return false;
+
+  /* In that syntax a backslash has no special meaning, except that the
+     character after it does not end the string.  */
+  bool escape = print_escape_nonascii || print_escape_multibyte;
+  for (ptrdiff_t n = 0, n_byte = 0; n < SCHARS (string);)
+    {
+      int c = fetch_string_char_advance (string, &n, &n_byte);
+      if (c == '\\')
+	{
+	  if (n == SCHARS (string))
+	    return false;
+	  c = fetch_string_char_advance (string, &n, &n_byte);
+	}
+      else if (c == '"')
+	return false;
+      if (ASCII_CHAR_P (c) ? c_iscntrl (c)
+	  : escape || !STRING_MULTIBYTE (string) || CHAR_BYTE8_P (c))
+	return false;
+    }
+  return true;
+}
+
 static void
 print_preprocess_string (INTERVAL interval, void *arg)
 {
@@ -2496,6 +2532,16 @@ print_object (Lisp_Object obj, Lisp_Object printcharfun, bool escapeflag)
     case Lisp_String:
       if (!escapeflag)
 	print_string (obj, printcharfun);
+      else if (print_pcre_syntax && pcre_literal_p (obj))
+	{
+	  /* Printing can run Lisp code that changes the string.  */
+	  obj = Fcopy_sequence (obj);
+	  print_c_string ("#\"", printcharfun);
+	  for (ptrdiff_t i = 0, i_byte = 0; i < SCHARS (obj);)
+	    printchar (fetch_string_char_advance (obj, &i, &i_byte),
+		       printcharfun);
+	  printchar ('"', printcharfun);
+	}
       else
 	{
 	  ptrdiff_t i, i_byte;
@@ -3150,6 +3196,12 @@ If the value is nil, print these objects complete with position.
 Otherwise print just the bare symbol.  */);
   print_symbols_bare = false;
   DEFSYM (Qprint_symbols_bare, "print-symbols-bare");
+
+  DEFVAR_BOOL ("print-pcre-syntax", print_pcre_syntax,
+	       doc: /* Non-nil means print PCRE regexps as #"...".
+If nil, print them as strings with the text property `pcre', which an Emacs
+that does not know this syntax can also read.  */);
+  print_pcre_syntax = true;
 
   /* prin1_to_string_buffer initialized in init_buffer_once in buffer.c */
   staticpro (&Vprin1_to_string_buffer);
