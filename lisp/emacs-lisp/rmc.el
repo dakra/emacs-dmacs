@@ -349,6 +349,8 @@ Usage example:
           (lambda ()
             (interactive)
             (setq tchar last-command-event)
+            (when (characterp tchar)
+              (insert tchar))
             (exit-minibuffer)))
          (cmd-help
           (lambda ()
@@ -383,7 +385,10 @@ Usage example:
 
           (when (fboundp 'set-text-conversion-style)
             (set-text-conversion-style text-conversion-style))
-          (read-from-minibuffer full-prompt nil map))
+          (let ((answer (read-from-minibuffer full-prompt nil map nil t)))
+            ;; `replayed-input' can answer without calling CMD-CHAR.
+            (unless (or tchar (string-empty-p answer))
+              (setq tchar (aref answer 0)))))
 
       (when (buffer-live-p buf)
         (let ((kill-buffer-quit-windows t))

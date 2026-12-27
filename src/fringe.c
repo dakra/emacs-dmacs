@@ -839,11 +839,13 @@ draw_fringe_bitmap (struct window *w, struct glyph_row *row, int left_p)
 {
   int overlay = 0;
 
-  if (left_p == row->reversed_p && row->cursor_in_fringe_p)
+  if (left_p == row->reversed_p
+      && (row->cursor_in_fringe_p || row->secondary_cursor_in_fringe_p))
     {
       Lisp_Object cursor = Qnil;
 
-      switch (w->phys_cursor_type)
+      switch (row->cursor_in_fringe_p
+	      ? w->phys_cursor_type : w->secondary_cursor_type)
 	{
 	case HOLLOW_BOX_CURSOR:
 	  if (row->visible_height >= STANDARD_BITMAP_HEIGHT (hollow_rectangle_bits))
@@ -862,8 +864,11 @@ draw_fringe_bitmap (struct window *w, struct glyph_row *row, int left_p)
 	  break;
 	case NO_CURSOR:
 	default:
-	  w->phys_cursor_on_p = 0;
-	  row->cursor_in_fringe_p = 0;
+	  if (row->cursor_in_fringe_p)
+	    {
+	      w->phys_cursor_on_p = 0;
+	      row->cursor_in_fringe_p = 0;
+	    }
 	  break;
 	}
       if (!NILP (cursor))
@@ -871,7 +876,11 @@ draw_fringe_bitmap (struct window *w, struct glyph_row *row, int left_p)
 	  int bm = get_logical_cursor_bitmap (w, cursor);
 	  if (bm != NO_FRINGE_BITMAP)
 	    {
+	      if (!row->cursor_in_fringe_p)
+		use_secondary_cursor_color (w, true);
 	      draw_fringe_bitmap_1 (w, row, left_p, 2, bm);
+	      if (!row->cursor_in_fringe_p)
+		use_secondary_cursor_color (w, false);
 	      overlay = EQ (cursor, Qbox) ? 3 : 1;
 	    }
 	}

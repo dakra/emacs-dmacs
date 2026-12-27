@@ -355,7 +355,7 @@ not the line where the cursor was.
 @item mouse-1 @r{(mode line)}
 Activate the menu.  This affects the item the cursor is on before the
 click, since the mouse was not clicked on anything.
-@item C-mouse-1
+@item C-S-mouse-1
 Buffers sub-menu.  The buffer in the attached frame is switched.
 @end table
 

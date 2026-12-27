@@ -4144,6 +4144,11 @@ VALUE will be returned.*/)
 
   b = OVERLAY_BUFFER (overlay);
 
+  if (EQ (prop, Qsecondary_cursor)
+      || (EQ (prop, Qcategory) && SYMBOLP (value)
+	  && !NILP (Fget (value, Qsecondary_cursor))))
+    secondary_cursors_used = true;
+
   for (tail = XOVERLAY (overlay)->plist;
        CONSP (tail) && CONSP (XCDR (tail));
        tail = XCDR (XCDR (tail)))

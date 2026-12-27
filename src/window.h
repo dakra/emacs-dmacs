@@ -349,6 +349,15 @@ struct window
     /* This is handy for undrawing the cursor.  */
     int phys_cursor_ascent, phys_cursor_height;
 
+    /* Type and width of the secondary cursors last drawn on the
+       window.  */
+    enum text_cursor_kinds secondary_cursor_type;
+    int secondary_cursor_width;
+
+    /* Color of the secondary cursors, or FACE_TTY_DEFAULT_COLOR if they
+       have the color of the main cursor.  */
+    unsigned long secondary_cursor_color;
+
 #endif /* HAVE_WINDOW_SYSTEM */
 
     /* Width of left and right fringes, in pixels.
@@ -427,6 +436,10 @@ struct window
 
     /* Value of cursor_off_p as of the last redisplay.  */
     bool_bf last_cursor_off_p : 1;
+
+    /* True while phys_cursor and the members that go with it describe a
+       secondary cursor, which is being drawn or erased.  */
+    bool_bf secondary_cursor_drawing_p : 1;
 
     /* True means desired matrix has been build and window must be
        updated in update_frame.  */
@@ -1254,6 +1267,9 @@ output_cursor_to (struct window *w, int vpos, int hpos, int y, int x)
   w->output_cursor.x = x;
   w->output_cursor.y = y;
 }
+
+/* True if an overlay has ever had a `secondary-cursor' property.  */
+extern bool secondary_cursors_used;
 
 /* Return true, if overlay OV's properties should have an effect in
    window W. */

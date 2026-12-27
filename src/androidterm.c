@@ -2900,7 +2900,9 @@ android_draw_fringe_bitmap (struct window *w, struct glyph_row *row,
 static void
 android_set_cursor_gc (struct glyph_string *s)
 {
-  if (s->font == FRAME_FONT (s->f)
+  if (!(s->w->secondary_cursor_drawing_p
+	&& s->w->secondary_cursor_color != FACE_TTY_DEFAULT_COLOR)
+      && s->font == FRAME_FONT (s->f)
       && s->face->background == FRAME_BACKGROUND_PIXEL (s->f)
       && s->face->foreground == FRAME_FOREGROUND_PIXEL (s->f)
       && !s->cmp)
@@ -4930,7 +4932,8 @@ android_draw_window_cursor (struct window *w, struct glyph_row *glyph_row,
 	 the cursor, if required.  */
 
       if (FRAME_OUTPUT_DATA (f)->need_cursor_updates
-	  && w == XWINDOW (f->selected_window))
+	  && w == XWINDOW (f->selected_window)
+	  && !w->secondary_cursor_drawing_p)
 	android_set_preeditarea (w, x, y);
     }
 }

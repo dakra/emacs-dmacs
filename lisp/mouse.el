@@ -697,7 +697,7 @@ Some context functions add menu items below the separator."
     (if (featurep 'w32)
         (define-key map [apps] #'context-menu-open))
     (when (featurep 'ns)
-      (define-key map [C-mouse-1] nil)
+      (define-key map [C-mouse-1] #'ignore)
       (define-key map [C-down-mouse-1] context-menu-entry))
     (define-key map "`"
                 `(menu-item
@@ -3808,12 +3808,13 @@ is copied instead of being cut."
 (define-key function-key-map [right-fringe mouse-2] #'mouse--strip-first-event)
 (define-key function-key-map [left-fringe mouse-2] #'mouse--strip-first-event)
 (global-set-key [mouse-3]	#'mouse-save-then-kill)
+(global-set-key [C-mouse-1]	'multi-cursor-toggle-at-mouse)
 (define-key function-key-map [right-fringe mouse-3] #'mouse--strip-first-event)
 (define-key function-key-map [left-fringe mouse-3] #'mouse--strip-first-event)
 
 ;; By binding these to down-going events, we let the user use the up-going
 ;; event to make the selection, saving a click.
-(global-set-key [C-down-mouse-1] #'mouse-buffer-menu)
+(global-set-key [C-S-down-mouse-1] #'mouse-buffer-menu)
 (if (not (eq system-type 'ms-dos))
     (global-set-key [S-down-mouse-1] #'mouse-appearance-menu))
 ;; C-down-mouse-2 is bound in facemenu.el.

@@ -385,7 +385,7 @@ and other things:
   "C-M-i" #'shr-previous-link
   "<follow-link>" 'mouse-face
   "<mouse-2>" #'shr-browse-url
-  "C-<down-mouse-1>" #'shr-mouse-browse-url-new-window
+  "C-<mouse-1>" #'shr-mouse-browse-url-new-window
   "I" #'shr-insert-image
   "w" #'shr-maybe-probe-and-copy-url
   "u" #'shr-maybe-probe-and-copy-url
