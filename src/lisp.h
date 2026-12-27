@@ -5072,6 +5072,8 @@ extern void init_minibuf_once (void);
 extern void set_initial_minibuffer_mode (void);
 extern void syms_of_minibuf (void);
 extern void barf_if_interaction_inhibited (void);
+extern bool replay_input (Lisp_Object, Lisp_Object, Lisp_Object *);
+extern Lisp_Object record_input (Lisp_Object, Lisp_Object, Lisp_Object);
 
 /* Defined in callint.c.  */
 

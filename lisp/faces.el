@@ -2980,6 +2980,16 @@ Note: Other faces cannot inherit from the cursor face."
 
 (put 'cursor 'face-no-inherit t)
 
+(defface secondary-cursor
+  '((((type tty)) :inverse-video t))
+  "Face for the cursors of overlays with a `secondary-cursor' property.
+On a graphical display, only the `:background' attribute is meaningful:
+it is the color of these cursors.  If it is unspecified, they have the
+color of the window's cursor."
+  :version "32.1"
+  :group 'cursor
+  :group 'basic-faces)
+
 (defface mouse '((t nil))
   "Basic face for the mouse color under X."
   :version "21.1"
