@@ -2341,6 +2341,7 @@ android_emacs_init (int argc, char **argv, char *dump_file)
       syms_of_minibuf ();
       syms_of_process ();
       syms_of_search ();
+      syms_of_pcre ();
       syms_of_sysdep ();
       syms_of_timefns ();
       syms_of_frame ();

@@ -26,6 +26,7 @@
 #include <config.h>
 
 #include "regex-emacs.h"
+#include "pcre-emacs.h"
 
 #include <stdlib.h>
 
@@ -3468,6 +3469,10 @@ re_search_2 (struct re_pattern_buffer *bufp, const char *str1, ptrdiff_t size1,
   /* Nonzero if we are searching multibyte string.  */
   bool multibyte = RE_TARGET_MULTIBYTE_P (bufp);
 
+  if (bufp->pcre)
+    return epcre_search_2 (bufp, str1, size1, str2, size2, startpos, range,
+			   regs, stop);
+
   /* Check for out-of-range STARTPOS.  */
   if (startpos < 0 || startpos > total_size)
     return -1;
@@ -4104,6 +4109,10 @@ re_match_2 (struct re_pattern_buffer *bufp,
 	    ptrdiff_t pos, struct re_registers *regs, ptrdiff_t stop)
 {
   ptrdiff_t result;
+
+  if (bufp->pcre)
+    return epcre_match_2 (bufp, string1, size1, string2, size2, pos, regs,
+			  stop);
 
   RE_SETUP_SYNTAX_TABLE_FOR_OBJECT (re_match_object, pos);
 

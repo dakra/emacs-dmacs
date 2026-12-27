@@ -5058,6 +5058,9 @@ extern EMACS_INT search_buffer (Lisp_Object, ptrdiff_t, ptrdiff_t,
 extern void syms_of_search (void);
 extern void clear_regexp_cache (void);
 
+/* Defined in pcre-emacs.c.  */
+extern void syms_of_pcre (void);
+
 /* Defined in minibuf.c.  */
 
 extern Lisp_Object Vminibuffer_list;

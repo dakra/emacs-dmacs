@@ -424,6 +424,15 @@ branch `dmacs`.
   `C-g` at the moment when the menu bar appears does not crash GTK builds,
   and a frame has the right size after `C-g` while the tool bar is removed.
 
+## Search
+
+- **Add PCRE regexps**: with the library PCRE2, all search functions of
+  Lisp also take regexps in the syntax of Perl, with lookaround, named
+  groups and Unicode properties.  In Lisp code they are written
+  `#"\d+(?=px)"`, without doubled backslashes; `(pcre STRING)` makes one
+  from a string.  PCRE2 compiles them to machine code: a search takes
+  between half and a twentieth of the time of a regexp in Emacs syntax.
+
 ## Editing and commands
 
 - **Add multiple cursors**: `C->` and `C-<` add cursors at the next and
