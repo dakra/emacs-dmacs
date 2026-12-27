@@ -1842,7 +1842,7 @@ static void
 gfx_hide_animated_cursor (struct window *w)
 {
   struct frame *f = WINDOW_XFRAME (w);
-  if (w == XWINDOW (f->selected_window))
+  if (w == XWINDOW (f->selected_window) && !w->secondary_cursor_drawing_p)
     gfx_note_cursor (f, 0, 0, 0, 0, 0);
 }
 
@@ -1960,6 +1960,7 @@ gfx_draw_window_cursor (struct window *w,
      window.  When an animated overlay draws it, skip the static one here
      to avoid a double cursor.  */
   bool animated = (w == XWINDOW (f->selected_window)
+                   && !w->secondary_cursor_drawing_p
                    && gfx_note_cursor (f, fx, fy, cwidth, h, cc));
 
   if (!animated)

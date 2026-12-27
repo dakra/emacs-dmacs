@@ -1194,7 +1194,9 @@ pgtk_initialize_display_info (struct pgtk_display_info *dpyinfo)
 static void
 pgtk_set_cursor_gc (struct glyph_string *s)
 {
-  if (s->font == FRAME_FONT (s->f)
+  if (!(s->w->secondary_cursor_drawing_p
+	&& s->w->secondary_cursor_color != FACE_TTY_DEFAULT_COLOR)
+      && s->font == FRAME_FONT (s->f)
       && s->face->background == FRAME_BACKGROUND_PIXEL (s->f)
       && s->face->foreground == FRAME_FOREGROUND_PIXEL (s->f) && !s->cmp)
       s->xgcv = FRAME_X_OUTPUT (s->f)->cursor_xgcv;
@@ -3124,7 +3126,8 @@ pgtk_draw_window_cursor (struct window *w, struct glyph_row *glyph_row, int x,
 	    }
 	}
 
-      if (w == XWINDOW (f->selected_window))
+      if (w == XWINDOW (f->selected_window)
+	  && !w->secondary_cursor_drawing_p)
 	{
 	  int frame_x = (WINDOW_TO_FRAME_PIXEL_X (w, x)
 			 + WINDOW_LEFT_FRINGE_WIDTH (w)

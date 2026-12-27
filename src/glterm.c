@@ -4430,7 +4430,8 @@ gl_draw_window_cursor (struct window *w, struct glyph_row *row, int x, int y,
   struct frame *f = WINDOW_XFRAME (w);
   gfx_draw_window_cursor (w, row, x, y, cursor_type, cursor_width, on_p,
 			  active_p);
-  if (!on_p || !gl_frame (f) || w != XWINDOW (f->selected_window))
+  if (!on_p || !gl_frame (f) || w != XWINDOW (f->selected_window)
+      || w->secondary_cursor_drawing_p)
     return;
 #ifdef HAVE_PGTK
   pgtk_im_set_cursor_location (f, (WINDOW_TO_FRAME_PIXEL_X (w, x)

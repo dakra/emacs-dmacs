@@ -1370,6 +1370,9 @@ and some related functions, which use zero-indexing for POSITION.  */)
 {
   Lisp_Object histvar, histpos, val;
 
+  if (replay_input (Qread_from_minibuffer, prompt, &val))
+    return val;
+
   barf_if_interaction_inhibited ();
 
   CHECK_STRING (prompt);
@@ -1412,7 +1415,7 @@ and some related functions, which use zero-indexing for POSITION.  */)
 		      histvar, histpos, default_value,
 		      minibuffer_allow_text_properties,
 		      !NILP (inherit_input_method));
-  return val;
+  return record_input (Qread_from_minibuffer, prompt, val);
 }
 
 /* Functions that use the minibuffer to read various things.  */
@@ -2053,9 +2056,18 @@ Completion ignores case if the ambient value of
 See also `completing-read-function'.  */)
   (Lisp_Object prompt, Lisp_Object collection, Lisp_Object predicate, Lisp_Object require_match, Lisp_Object initial_input, Lisp_Object hist, Lisp_Object def, Lisp_Object inherit_input_method)
 {
-  return calln (Fsymbol_value (Qcompleting_read_function),
-		prompt, collection, predicate, require_match, initial_input,
-		hist, def, inherit_input_method);
+  Lisp_Object val;
+
+  if (replay_input (Qcompleting_read, prompt, &val))
+    return val;
+
+  /* Record only the result, not the input that leads to it.  */
+  specpdl_ref count = SPECPDL_INDEX ();
+  specbind (Qreplayed_input, Qnil);
+  val = calln (Fsymbol_value (Qcompleting_read_function),
+	       prompt, collection, predicate, require_match, initial_input,
+	       hist, def, inherit_input_method);
+  return record_input (Qcompleting_read, prompt, unbind_to (count, val));
 }
 
 /* Test whether TXT is an exact completion.  */
@@ -2755,6 +2767,8 @@ showing the *Completions* buffer, if any.  */);
   defsubr (&Scompletion__flex_cost_gotoh);
   DEFSYM (Qminibuffer_quit_recursive_edit, "minibuffer-quit-recursive-edit");
   DEFSYM (Qinternal_complete_buffer, "internal-complete-buffer");
+  DEFSYM (Qread_from_minibuffer, "read-from-minibuffer");
+  DEFSYM (Qcompleting_read, "completing-read");
   DEFSYM (Qcompleting_read_function, "completing-read-function");
   DEFSYM (Qformat_prompt, "format-prompt");
 }

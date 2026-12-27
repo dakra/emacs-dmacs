@@ -3653,6 +3653,14 @@ only unbound fallback disabled is downcasing of the last event."
 		      (unless (memq (car-safe (aref keys 0)) '(touchscreen-begin
 							       touchscreen-update
 							       touchscreen-end))
+                        ;; `read-key-sequence-vector' does not return, so
+                        ;; record the answer here.
+                        (when (consp replayed-input)
+                          (setq replayed-input
+                                (setcdr replayed-input
+                                        `((read-key-sequence-vector
+                                           ,prompt . ,keys)
+                                          . ,(cdr replayed-input)))))
 			(throw 'read-key keys))))))))
     (unwind-protect
         (progn

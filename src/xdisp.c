@@ -1069,6 +1069,8 @@ static struct glyph_slice null_glyph_slice = { 0, 0, 0, 0 };
 
 bool redisplaying_p;
 
+bool secondary_cursors_used;
+
 /* True while some display-engine code is working on layout of some
    window.
 
@@ -1129,6 +1131,7 @@ static void set_iterator_to_next (struct it *, bool);
 static void mark_window_display_accurate_1 (struct window *, bool);
 static bool row_for_charpos_p (struct glyph_row *, ptrdiff_t);
 static bool cursor_row_p (struct glyph_row *);
+static void mark_secondary_cursors (struct it *, struct glyph_row *);
 
 static void handle_line_prefix (struct it *);
 
@@ -4204,6 +4207,10 @@ init_to_row_start (struct it *it, struct window *w, struct glyph_row *row)
 {
   init_from_display_pos (it, w, &row->start);
   it->start = row->start;
+  it->start_cursor_above_p
+    = (row > MATRIX_FIRST_TEXT_ROW (w->current_matrix)
+       && CHARPOS (row[-1].end.pos) == CHARPOS (row->start.pos)
+       && row_for_charpos_p (row - 1, CHARPOS (row->start.pos)));
   it->continuation_lines_width = row->continuation_lines_width;
   if (CHARPOS (row->start.pos) != marker_position (w->start))
     continue_box_from_row_above (it, row);
@@ -4224,6 +4231,8 @@ init_to_row_end (struct it *it, struct window *w, struct glyph_row *row)
 
   if (init_from_display_pos (it, w, &row->end))
     {
+      it->start_cursor_above_p
+	= row_for_charpos_p (row, CHARPOS (row->end.pos));
       if (row->continued_p)
 	it->continuation_lines_width
 	  = row->continuation_lines_width + row->pixel_width;
@@ -17263,8 +17272,10 @@ text_outside_line_unchanged_p (struct window *w,
 	  if (BEG + BEG_UNCHANGED == start
 	      && overlay_touches_p (start))
 	    unchanged_p = false;
+	  /* The change can also be that a secondary cursor is gone from
+	     the start of the next line.  */
 	  if (END_UNCHANGED == end
-	      && overlay_touches_p (Z - end))
+	      && (secondary_cursors_used || overlay_touches_p (Z - end)))
 	    unchanged_p = false;
 	}
 
@@ -18900,18 +18911,19 @@ update_redisplay_ticks (int ticks, struct window *w)
 
 
 
-/* Set cursor position of W.  PT is assumed to be displayed in ROW.
-   DELTA and DELTA_BYTES are the numbers of characters and bytes by
-   which positions recorded in ROW differ from current buffer
-   positions.
+/* Set *POS to where the cursor is displayed in ROW of W's MATRIX if point
+   is at CHARPOS, which is assumed to be displayed in ROW.  DELTA is the
+   number of characters by which positions recorded in ROW differ from
+   current buffer positions.  If POS->vpos is not negative, *POS is where
+   another row displays the cursor.
 
-   Return true iff cursor is on this row.  */
+   Return true iff the cursor is on this row, and leave *POS alone if
+   not.  */
 
 static bool
-set_cursor_from_row (struct window *w, struct glyph_row *row,
-		     struct glyph_matrix *matrix,
-		     ptrdiff_t delta, ptrdiff_t delta_bytes,
-		     int dy, int dvpos)
+cursor_pos_in_row (struct window *w, struct glyph_row *row,
+		   struct glyph_matrix *matrix, ptrdiff_t charpos,
+		   ptrdiff_t delta, struct cursor_pos *pos)
 {
   struct glyph *glyph = row->glyphs[TEXT_AREA];
   struct glyph *end = glyph + row->used[TEXT_AREA];
@@ -18919,7 +18931,7 @@ set_cursor_from_row (struct window *w, struct glyph_row *row,
   /* The last known character position in row.  */
   ptrdiff_t last_pos = MATRIX_ROW_START_CHARPOS (row) + delta;
   int x = row->x;
-  ptrdiff_t pt_old = PT - delta;
+  ptrdiff_t pt_old = charpos - delta;
   ptrdiff_t pos_before = MATRIX_ROW_START_CHARPOS (row) + delta;
   ptrdiff_t pos_after = MATRIX_ROW_END_CHARPOS (row) + delta;
   struct glyph *glyph_before = glyph - 1, *glyph_after = end;
@@ -19246,7 +19258,7 @@ set_cursor_from_row (struct window *w, struct glyph_row *row,
 	     positioned between POS_BEFORE and POS_AFTER in the
 	     buffer.  */
 	  struct glyph *start, *stop;
-	  ptrdiff_t pos = pos_before;
+	  ptrdiff_t strpos_min = pos_before;
 
 	  x = -1;
 
@@ -19298,9 +19310,10 @@ set_cursor_from_row (struct window *w, struct glyph_row *row,
 
 		  string_from_text_prop = false;
 		  str = glyph->object;
-		  tem = string_buffer_position_lim (str, pos, lim, false);
+		  tem = string_buffer_position_lim (str, strpos_min, lim,
+						    false);
 		  if (tem == 0	/* from overlay */
-		      || pos <= tem)
+		      || strpos_min <= tem)
 		    {
 		      /* If the string from which this glyph came is
 			 found in the buffer at point, or at position
@@ -19357,7 +19370,8 @@ set_cursor_from_row (struct window *w, struct glyph_row *row,
 			    goto compute_x;
 			}
 		      if (tem)
-			pos = tem + 1; /* don't find previous instances */
+			/* Don't find previous instances.  */
+			strpos_min = tem + 1;
 		    }
 		  /* This string is not what we want; skip all of the
 		     glyphs that came from it.  */
@@ -19433,24 +19447,24 @@ set_cursor_from_row (struct window *w, struct glyph_row *row,
 
   /* ROW could be part of a continued line, which, under bidi
      reordering, might have other rows whose start and end charpos
-     occlude point.  Only set w->cursor if we found a better
+     occlude point.  Only set *POS if we found a better
      approximation to the cursor position than we have from previously
      examined candidate rows belonging to the same continued line.  */
   if (/* We already have a candidate row.  */
-      w->cursor.vpos >= 0
+      pos->vpos >= 0
       /* That candidate is not the row we are processing.  */
-      && MATRIX_ROW (matrix, w->cursor.vpos) != row
+      && MATRIX_ROW (matrix, pos->vpos) != row
       /* Make sure cursor.vpos specifies a row whose start and end
 	 charpos occlude point, and it is valid candidate for being a
 	 cursor-row.  This is because some callers of this function
 	 leave cursor.vpos at the row where the cursor was displayed
 	 during the last redisplay cycle.  */
-      && MATRIX_ROW_START_CHARPOS (MATRIX_ROW (matrix, w->cursor.vpos)) <= pt_old
-      && pt_old <= MATRIX_ROW_END_CHARPOS (MATRIX_ROW (matrix, w->cursor.vpos))
-      && cursor_row_p (MATRIX_ROW (matrix, w->cursor.vpos)))
+      && MATRIX_ROW_START_CHARPOS (MATRIX_ROW (matrix, pos->vpos)) <= pt_old
+      && pt_old <= MATRIX_ROW_END_CHARPOS (MATRIX_ROW (matrix, pos->vpos))
+      && row_for_charpos_p (MATRIX_ROW (matrix, pos->vpos), charpos))
     {
       struct glyph *g1
-	= MATRIX_ROW_GLYPH_START (matrix, w->cursor.vpos) + w->cursor.hpos;
+	= MATRIX_ROW_GLYPH_START (matrix, pos->vpos) + pos->hpos;
 
       /* Don't consider glyphs that are outside TEXT_AREA.  */
       if (!(row->reversed_p ? glyph > glyphs_end : glyph < glyphs_end))
@@ -19458,8 +19472,8 @@ set_cursor_from_row (struct window *w, struct glyph_row *row,
       /* Keep the candidate whose buffer position is the closest to
 	 point or has the `cursor' property.  */
       if (/* Previous candidate is a glyph in TEXT_AREA of that row.  */
-	  w->cursor.hpos >= 0
-	  && w->cursor.hpos < MATRIX_ROW_USED (matrix, w->cursor.vpos)
+	  pos->hpos >= 0
+	  && pos->hpos < MATRIX_ROW_USED (matrix, pos->vpos)
 	  && ((BUFFERP (g1->object)
 	       && (g1->charpos == pt_old /* An exact match always wins.  */
 		   || (BUFFERP (glyph->object)
@@ -19494,15 +19508,37 @@ set_cursor_from_row (struct window *w, struct glyph_row *row,
 	     both candidate positions are on glyphs that came from
 	     display strings, for which we cannot compare buffer
 	     positions.  */
-	  && MATRIX_ROW_END_CHARPOS (MATRIX_ROW (matrix, w->cursor.vpos))
-	     - MATRIX_ROW_START_CHARPOS (MATRIX_ROW (matrix, w->cursor.vpos))
+	  && MATRIX_ROW_END_CHARPOS (MATRIX_ROW (matrix, pos->vpos))
+	     - MATRIX_ROW_START_CHARPOS (MATRIX_ROW (matrix, pos->vpos))
 	     < MATRIX_ROW_END_CHARPOS (row) - MATRIX_ROW_START_CHARPOS (row))
 	return false;
     }
-  w->cursor.hpos = glyph - row->glyphs[TEXT_AREA];
-  w->cursor.x = x;
-  w->cursor.vpos = MATRIX_ROW_VPOS (row, matrix) + dvpos;
-  w->cursor.y = row->y + dy;
+  pos->hpos = glyph - row->glyphs[TEXT_AREA];
+  pos->x = x;
+  pos->vpos = MATRIX_ROW_VPOS (row, matrix);
+  pos->y = row->y;
+  return true;
+}
+
+
+/* Set cursor position of W.  PT is assumed to be displayed in ROW.
+   DELTA and DELTA_BYTES are the numbers of characters and bytes by
+   which positions recorded in ROW differ from current buffer
+   positions.
+
+   Return true iff cursor is on this row.  */
+
+static bool
+set_cursor_from_row (struct window *w, struct glyph_row *row,
+		     struct glyph_matrix *matrix,
+		     ptrdiff_t delta, ptrdiff_t delta_bytes,
+		     int dy, int dvpos)
+{
+  if (!cursor_pos_in_row (w, row, matrix, PT, delta, &w->cursor))
+    return false;
+
+  w->cursor.vpos += dvpos;
+  w->cursor.y += dy;
 
   if (w == XWINDOW (selected_window))
     {
@@ -25558,6 +25594,118 @@ cursor_row_p (struct glyph_row *row)
   return row_for_charpos_p (row, PT);
 }
 
+
+/* Return true if ROW does not display CHARPOS, which is between its start
+   and end, because it is in a truncated part of the line or, if the line is
+   bidi-reordered, in another row.  GLYPH is the one that
+   cursor_pos_in_row has found for CHARPOS, or NULL.  */
+
+static bool
+charpos_not_in_row_p (struct glyph_row *row, struct glyph *glyph,
+		      ptrdiff_t charpos)
+{
+  if (!row->truncated_on_left_p && !row->truncated_on_right_p
+      && !row->continued_p && !MATRIX_ROW_CONTINUATION_LINE_P (row))
+    return false;
+
+  /* The cursor can be on a string displayed at CHARPOS.  */
+  if (glyph && STRINGP (glyph->object))
+    return false;
+
+  ptrdiff_t first = PTRDIFF_MAX, last = -1;
+  for (int i = 0; i < row->used[TEXT_AREA]; i++)
+    {
+      struct glyph *g = row->glyphs[TEXT_AREA] + i;
+      if (BUFFERP (g->object))
+	{
+	  if (g->charpos == charpos)
+	    return false;
+	  first = min (first, g->charpos);
+	  last = max (last, g->charpos);
+	}
+    }
+
+  /* The positions in a reordered row can have gaps.  */
+  if (row_reordered_p (row))
+    return !(!row->continued_p && !row->truncated_on_right_p
+	     && charpos == (MATRIX_ROW_END_CHARPOS (row)
+			    - !row->ends_at_zv_p));
+
+  return ((row->truncated_on_left_p && charpos < first)
+	  || (row->truncated_on_right_p && charpos > last));
+}
+
+/* Mark the glyphs of ROW, which IT has just displayed, that secondary
+   cursors are on.  There is one at the start of every overlay with a
+   non-nil `secondary-cursor' property.  A text terminal shows them with
+   the face of that name.  */
+
+static void
+mark_secondary_cursors (struct it *it, struct glyph_row *row)
+{
+  struct window *w = it->w;
+  ptrdiff_t beg = MATRIX_ROW_START_CHARPOS (row);
+  ptrdiff_t end = MATRIX_ROW_END_CHARPOS (row);
+  struct itree_node *node;
+
+  /* END + 1 includes an overlay that starts at the end of a narrowed
+     buffer.  */
+  ITREE_FOREACH (node, current_buffer->overlays, beg, end + 1, ASCENDING)
+    {
+      ptrdiff_t charpos = node->begin;
+      struct cursor_pos pos = { .vpos = -1 };
+
+      if (charpos < beg || charpos > end
+	  || NILP (Foverlay_get (node->data, Qsecondary_cursor))
+	  || !overlay_matches_window (w, node->data)
+	  || (charpos == CHARPOS (row->start.pos)
+	      && (it->start_cursor_above_p
+		  || row->start.dpvec_index > 0
+		  || row->starts_in_middle_of_char_p))
+	  || !row_for_charpos_p (row, charpos)
+	  || !cursor_pos_in_row (w, row, w->desired_matrix, charpos, 0, &pos))
+	continue;
+
+      struct glyph *glyph = NULL;
+      if (0 <= pos.hpos && pos.hpos < row->used[TEXT_AREA])
+	glyph = row->glyphs[TEXT_AREA] + pos.hpos;
+      if (charpos_not_in_row_p (row, glyph, charpos))
+	continue;
+
+      if (glyph)
+	{
+	  glyph->secondary_cursor_p = true;
+	  if (!FRAME_WINDOW_P (it->f))
+	    do
+	      glyph->face_id = merge_faces (w, Qsecondary_cursor, 0,
+					    glyph->face_id);
+	    while (++glyph < row->glyphs[TEXT_AREA] + row->used[TEXT_AREA]
+		   && glyph->padding_p);
+	}
+      else if (row->exact_window_width_line_p)
+	row->secondary_cursor_in_fringe_p = true;
+      else
+	continue;
+      row->secondary_cursor_p = true;
+    }
+
+  if (row->secondary_cursor_p)
+    row->hash = row_hash (row);
+
+#ifdef HAVE_WINDOW_SYSTEM
+  if (row->secondary_cursor_p && FRAME_WINDOW_P (it->f))
+    {
+      int id = lookup_named_face (w, it->f, Qsecondary_cursor, false);
+      struct face *face = FACE_FROM_ID_OR_NULL (it->f, id);
+      /* A face without a background has the one of the default face.  */
+      w->secondary_cursor_color
+	= ((face && (face->background
+		     != FACE_FROM_ID (it->f, DEFAULT_FACE_ID)->background))
+	   ? face->background : FACE_TTY_DEFAULT_COLOR);
+    }
+#endif
+}
+
 
 
 /* Push the property PROP so that it will be rendered at the current
@@ -27377,7 +27525,7 @@ display_line (struct it *it, int cursor_vpos)
   /* Implementation note: No changes in the glyphs of ROW or in their
      faces can be done past this point, because compute_line_metrics
      computes ROW's hash value and stores it within the glyph_row
-     structure.  */
+     structure.  mark_secondary_cursors computes it again.  */
 
   /* Record whether this row ends inside an ellipsis.  */
   row->ends_in_ellipsis_p
@@ -27421,6 +27569,13 @@ display_line (struct it *it, int cursor_vpos)
       && PT <= MATRIX_ROW_END_CHARPOS (row)
       && cursor_row_p (row))
     set_cursor_from_row (it->w, row, it->w->desired_matrix, 0, 0, 0, 0);
+
+  if (secondary_cursors_used)
+    {
+      mark_secondary_cursors (it, row);
+      it->start_cursor_above_p
+	= row_for_charpos_p (row, CHARPOS (row->end.pos));
+    }
 
   /* Prepare for the next line.  This line starts horizontally at (X
      HPOS) = (0 0).  Vertical positions are incremented.  As a
@@ -32842,6 +32997,7 @@ append_glyph (struct it *it)
       glyph->voffset = it->voffset;
       glyph->type = CHAR_GLYPH;
       glyph->avoid_cursor_p = it->avoid_cursor_p;
+      glyph->secondary_cursor_p = false;
       glyph->multibyte_p = it->multibyte_p;
       if (it->glyph_row->reversed_p && area == TEXT_AREA)
 	{
@@ -32926,6 +33082,7 @@ append_composite_glyph (struct it *it)
 	  glyph->slice.cmp.to = it->cmp_it.to - 1;
 	}
       glyph->avoid_cursor_p = it->avoid_cursor_p;
+      glyph->secondary_cursor_p = false;
       glyph->multibyte_p = it->multibyte_p;
       if (it->glyph_row->reversed_p && area == TEXT_AREA)
 	{
@@ -33134,6 +33291,7 @@ produce_image_glyph (struct it *it)
 	  glyph->voffset = it->voffset;
 	  glyph->type = IMAGE_GLYPH;
 	  glyph->avoid_cursor_p = it->avoid_cursor_p;
+	  glyph->secondary_cursor_p = false;
 	  glyph->multibyte_p = it->multibyte_p;
 	  if (it->glyph_row->reversed_p && area == TEXT_AREA)
 	    {
@@ -33240,6 +33398,7 @@ produce_xwidget_glyph (struct it *it)
 	  glyph->voffset = it->voffset;
 	  glyph->type = XWIDGET_GLYPH;
 	  glyph->avoid_cursor_p = it->avoid_cursor_p;
+	  glyph->secondary_cursor_p = false;
 	  glyph->multibyte_p = it->multibyte_p;
 	  if (it->glyph_row->reversed_p && area == TEXT_AREA)
 	    {
@@ -33328,6 +33487,7 @@ append_stretch_glyph (struct it *it, Lisp_Object object,
       glyph->voffset = it->voffset;
       glyph->type = STRETCH_GLYPH;
       glyph->avoid_cursor_p = it->avoid_cursor_p;
+      glyph->secondary_cursor_p = false;
       glyph->multibyte_p = it->multibyte_p;
       if (it->glyph_row->reversed_p && area == TEXT_AREA)
 	{
@@ -34066,6 +34226,7 @@ append_glyphless_glyph (struct it *it, int face_id, bool for_no_font, int len,
       glyph->slice.glyphless.lower_xoff = lower_xoff;
       glyph->slice.glyphless.lower_yoff = lower_yoff;
       glyph->avoid_cursor_p = it->avoid_cursor_p;
+      glyph->secondary_cursor_p = false;
       glyph->multibyte_p = it->multibyte_p;
       if (it->glyph_row->reversed_p && area == TEXT_AREA)
 	{
@@ -35903,6 +36064,170 @@ display_and_set_cursor (struct window *w, bool on,
 }
 
 
+/* Make the cursor color of W's frame the one of W's secondary cursors if
+   ON, or else restore it.  */
+
+void
+use_secondary_cursor_color (struct window *w, bool on)
+{
+  struct frame *f = XFRAME (w->frame);
+
+  if (w->secondary_cursor_color == FACE_TTY_DEFAULT_COLOR)
+    return;
+
+#ifdef HAVE_NS
+  ns_use_cursor_color (f, w->secondary_cursor_color, on);
+#else
+  static unsigned long saved_color;
+# ifdef HAVE_PGTK
+#  define CURSOR_PIXEL FRAME_CURSOR_COLOR (f)
+# elif defined HAVE_HAIKU
+#  define CURSOR_PIXEL FRAME_CURSOR_COLOR (f).pixel
+# else
+#  define CURSOR_PIXEL FRAME_OUTPUT_DATA (f)->cursor_pixel
+# endif
+  if (on)
+    {
+      saved_color = CURSOR_PIXEL;
+      CURSOR_PIXEL = w->secondary_cursor_color;
+    }
+  else
+    CURSOR_PIXEL = saved_color;
+# undef CURSOR_PIXEL
+#endif
+}
+
+/* Draw the secondary cursors in the rows from FIRST to LAST of W's current
+   matrix, or erase those in the text if not ON.  */
+
+static void
+draw_secondary_cursors_in_rows (struct window *w, struct glyph_row *first,
+				struct glyph_row *last, bool on)
+{
+  struct cursor_pos phys_cursor = w->phys_cursor;
+  enum text_cursor_kinds phys_cursor_type = w->phys_cursor_type;
+  int phys_cursor_width = w->phys_cursor_width;
+  int phys_cursor_ascent = w->phys_cursor_ascent;
+  int phys_cursor_height = w->phys_cursor_height;
+  bool phys_cursor_on_p = w->phys_cursor_on_p;
+
+  /* Erasing or drawing a cursor can draw mouse face, which ends up
+     here.  */
+  if (w->secondary_cursor_drawing_p)
+    return;
+
+  block_input ();
+  w->secondary_cursor_drawing_p = true;
+  for (struct glyph_row *row = first; row <= last; ++row)
+    {
+      if (!row->enabled_p || !row->secondary_cursor_p
+	  || row->visible_height <= 0)
+	continue;
+
+      if (on && row->secondary_cursor_in_fringe_p
+	  && !row->cursor_in_fringe_p)
+	draw_fringe_bitmap (w, row, row->reversed_p);
+
+      if (w->secondary_cursor_type == NO_CURSOR)
+	continue;
+
+      /* This is about the main cursor.  */
+      bool cursor_in_fringe_p = row->cursor_in_fringe_p;
+      row->cursor_in_fringe_p = false;
+      if (on)
+	use_secondary_cursor_color (w, true);
+
+      int x = row->x, vpos = MATRIX_ROW_VPOS (row, w->current_matrix);
+      for (int hpos = 0; hpos < row->used[TEXT_AREA]; hpos++)
+	{
+	  struct glyph *glyph = row->glyphs[TEXT_AREA] + hpos;
+	  int glyph_x = x;
+
+	  x += glyph->pixel_width;
+	  if (!glyph->secondary_cursor_p || glyph->type == XWIDGET_GLYPH
+	      /* The main cursor is drawn on top.  */
+	      || (on && phys_cursor_on_p
+		  && phys_cursor.vpos == vpos && phys_cursor.hpos == hpos))
+	    continue;
+
+	  enum text_cursor_kinds type = w->secondary_cursor_type;
+	  int width = w->secondary_cursor_width;
+	  bool active;
+	  /* An image can have another type of cursor.  Erasing a hollow
+	     one clears the whole cell.  */
+	  if (glyph->type == IMAGE_GLYPH)
+	    type = (on ? get_window_cursor_type (w, glyph, &width, &active)
+		    : HOLLOW_BOX_CURSOR);
+	  w->phys_cursor.x = glyph_x;
+	  w->phys_cursor.y = row->y;
+	  w->phys_cursor.hpos = hpos;
+	  w->phys_cursor.vpos = vpos;
+	  w->phys_cursor_type = type;
+	  w->phys_cursor_ascent = row->ascent;
+	  w->phys_cursor_height = row->height;
+	  w->phys_cursor_on_p = true;
+	  if (on)
+	    FRAME_RIF (XFRAME (w->frame))->draw_window_cursor
+	      (w, row, glyph_x, row->y, type, width, true, false);
+	  else
+	    erase_phys_cursor (w);
+	}
+      if (on)
+	use_secondary_cursor_color (w, false);
+      row->cursor_in_fringe_p = cursor_in_fringe_p;
+    }
+
+  w->phys_cursor = phys_cursor;
+  w->phys_cursor_type = phys_cursor_type;
+  w->phys_cursor_width = phys_cursor_width;
+  w->phys_cursor_ascent = phys_cursor_ascent;
+  w->phys_cursor_height = phys_cursor_height;
+  w->phys_cursor_on_p = phys_cursor_on_p;
+  w->secondary_cursor_drawing_p = false;
+  unblock_input ();
+}
+
+/* Do that for all rows of W.  */
+
+static void
+draw_secondary_cursors (struct window *w, bool on)
+{
+  if (secondary_cursors_used && w->current_matrix && !w->pseudo_window_p)
+    draw_secondary_cursors_in_rows
+      (w, MATRIX_FIRST_TEXT_ROW (w->current_matrix),
+       MATRIX_BOTTOM_TEXT_ROW (w->current_matrix, w) - 1, on);
+}
+
+/* Display the cursor of W at HPOS, VPOS, X and Y, and the secondary
+   cursors, which look like it, at the glyphs that are marked.  */
+
+void
+display_window_cursors (struct window *w, int hpos, int vpos, int x, int y)
+{
+  struct frame *f = XFRAME (w->frame);
+  bool secondary = (secondary_cursors_used
+		    && frame_redisplay_p (f) && !FRAME_GARBAGED_P (f));
+
+  if (secondary)
+    {
+      int width = 0;
+      bool active;
+      enum text_cursor_kinds type
+	= get_window_cursor_type (w, NULL, &width, &active);
+      if (type != w->secondary_cursor_type
+	  || width != w->secondary_cursor_width)
+	draw_secondary_cursors (w, false);
+      w->secondary_cursor_type = type;
+      w->secondary_cursor_width = width;
+    }
+
+  display_and_set_cursor (w, true, hpos, vpos, x, y);
+
+  if (secondary)
+    draw_secondary_cursors (w, true);
+}
+
+
 /* Switch the display of W's cursor on or off, according to the value
    of ON.  */
 
@@ -35932,8 +36257,12 @@ update_window_cursor (struct window *w, bool on)
 	hpos = row->used[TEXT_AREA] - 1;
 
       block_input ();
-      display_and_set_cursor (w, on, hpos, vpos,
-			      w->phys_cursor.x, w->phys_cursor.y);
+      if (on)
+	display_window_cursors (w, hpos, vpos,
+				w->phys_cursor.x, w->phys_cursor.y);
+      else
+	display_and_set_cursor (w, false, hpos, vpos,
+				w->phys_cursor.x, w->phys_cursor.y);
       unblock_input ();
     }
 }
@@ -36145,6 +36474,11 @@ show_mouse_face (Mouse_HLInfo *hlinfo, enum draw_glyphs_face draw,
 	  unblock_input ();
 #endif	/* HAVE_WINDOW_SYSTEM */
 	}
+#ifdef HAVE_WINDOW_SYSTEM
+      if (secondary_cursors_used && FRAME_WINDOW_P (f)
+	  && !w->pseudo_window_p)
+	draw_secondary_cursors_in_rows (w, first, last, true);
+#endif
     }
 
 #ifdef HAVE_WINDOW_SYSTEM
@@ -38684,6 +39018,8 @@ expose_window (struct window *w, const Emacs_Rectangle *fr)
 	  if (cursor_cleared_p
 	      || (phys_cursor_on_p && !w->phys_cursor_on_p))
 	    update_window_cursor (w, true);
+	  else
+	    draw_secondary_cursors (w, true);
 	}
     }
 
@@ -39034,6 +39370,9 @@ be let-bound around code that needs to disable messages temporarily. */);
 
   /* Name of the face used to display fill column indicator character.  */
   DEFSYM (Qfill_column_indicator, "fill-column-indicator");
+
+  /* An overlay property and a face.  */
+  DEFSYM (Qsecondary_cursor, "secondary-cursor");
 
   /* Name and number of the face used to highlight escape glyphs.  */
   DEFSYM (Qescape_glyph, "escape-glyph");

@@ -8353,7 +8353,9 @@ x_set_last_user_time_from_lisp (struct x_display_info *dpyinfo,
 static void
 x_set_cursor_gc (struct glyph_string *s)
 {
-  if (s->font == FRAME_FONT (s->f)
+  if (!(s->w->secondary_cursor_drawing_p
+	&& s->w->secondary_cursor_color != FACE_TTY_DEFAULT_COLOR)
+      && s->font == FRAME_FONT (s->f)
       && s->face->background == FRAME_BACKGROUND_PIXEL (s->f)
       && s->face->foreground == FRAME_FOREGROUND_PIXEL (s->f)
       && !s->cmp)
@@ -26153,7 +26155,8 @@ x_draw_window_cursor (struct window *w, struct glyph_row *glyph_row, int x,
 	}
 
 #ifdef HAVE_X_I18N
-      if (w == XWINDOW (f->selected_window))
+      if (w == XWINDOW (f->selected_window)
+	  && !w->secondary_cursor_drawing_p)
 	xic_set_preeditarea (w, x, y);
 #endif
     }
