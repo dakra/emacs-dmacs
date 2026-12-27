@@ -5910,10 +5910,37 @@ are substituted with actual strings matched by the last search.
 Optional FIXEDCASE, LITERAL, STRING and SUBEXP have the same
 meaning as for `replace-match'."
   (declare (side-effect-free t))
-  (let ((match (match-string 0 string)))
-    (save-match-data
-      (match-data--translate (- (match-beginning 0)))
-      (replace-match replacement fixedcase literal match subexp))))
+  (save-match-data
+    (match--substitute replacement fixedcase literal string subexp
+                       (match-beginning 0) (match-end 0))))
+
+(defun match--substitute (replacement fixedcase literal string subexp beg end)
+  "Return the text from BEG to END after `replace-match' for the last match.
+The text is that of STRING, or of the buffer if STRING is nil.  BEG and
+END must include the match.  See `replace-match' for the other arguments.
+This changes the match data."
+  (when (and subexp (match-beginning subexp)
+             (not (<= beg (match-beginning subexp) (match-end subexp) end)))
+    (error "Group %d is outside of the match" subexp))
+  (let ((data (match-data t))
+        (from beg)
+        (to end))
+    ;; Groups of a PCRE regexp can be outside of the match.
+    (while data
+      (let ((group-beg (pop data))
+            (group-end (pop data)))
+        (when group-end
+          (setq from (min from group-beg)
+                to (max to group-end)))))
+    (match-data--translate (- from))
+    (let ((text (replace-match replacement fixedcase literal
+                               (if string
+                                   (substring string from to)
+                                 (buffer-substring from to))
+                               subexp)))
+      (if (and (= from beg) (= to end))
+          text
+        (substring text (- beg from) (- (length text) (- to end)))))))
 
 
 (defun looking-back (regexp &optional limit greedy)
@@ -5933,11 +5960,19 @@ As a general recommendation, try to avoid using `looking-back'
 wherever possible, since it is slow."
   (declare
    (advertised-calling-convention (regexp limit &optional greedy) "25.1"))
-  (let ((start (point))
-	(pos
-	 (save-excursion
-	   (and (re-search-backward (concat "\\(?:" regexp "\\)\\=") limit t)
-		(point)))))
+  (let* ((start (point))
+	 (pcre--match-to-bound (and (pcre-regexp-p regexp) regexp))
+	 (at-end (if pcre--match-to-bound
+		     regexp
+		   (concat "\\(?:"  regexp "\\)\\'")))
+	 (pos
+	  (save-excursion
+	    (and (re-search-backward
+		  (if pcre--match-to-bound
+		      regexp
+		    (concat "\\(?:" regexp "\\)\\="))
+		  limit t)
+		 (point)))))
     (if (and greedy pos)
 	(save-restriction
 	  (narrow-to-region (point-min) start)
@@ -5945,11 +5980,11 @@ wherever possible, since it is slow."
 		      (save-excursion
 			(goto-char pos)
 			(backward-char 1)
-			(looking-at (concat "\\(?:"  regexp "\\)\\'"))))
+			(looking-at at-end)))
 	    (setq pos (1- pos)))
 	  (save-excursion
 	    (goto-char pos)
-	    (looking-at (concat "\\(?:"  regexp "\\)\\'")))))
+	    (looking-at at-end))))
     (not (null pos))))
 
 (defsubst looking-at-p (regexp)
@@ -6225,6 +6260,9 @@ and replace a sub-expression, e.g.
   ;; might be reasonable to do so for long enough STRING.]
   (let ((l (length string))
 	(start (or start 0))
+	;; Lookarounds, \K and verbs can put groups outside of the match.
+	(outside (and (pcre-regexp-p regexp)
+		      (string-match-p #"\(\?<?[=*]|\(\*|\\K" regexp)))
 	matches str mb me)
     (save-match-data
       (while (and (< start l) (string-match regexp string start))
@@ -6235,16 +6273,22 @@ and replace a sub-expression, e.g.
 	;; Generate a replacement for the matched substring.
 	;; Operate on only the substring to minimize string consing.
         ;; Translate the match data so that it applies to the matched substring.
-        (match-data--translate (- mb))
         (setq str (substring string mb me))
-	(setq matches
-	      (cons (replace-match (if (stringp rep)
-				       rep
-				     (save-match-data
-				       (funcall rep (match-string 0 str))))
-				   fixedcase literal str subexp)
-		    (cons (substring string start mb) ; unmatched prefix
-			  matches)))
+        (unless outside
+          (match-data--translate (- mb)))
+	(let ((new (if (stringp rep)
+		       rep
+		     (save-match-data
+		       (when outside
+			 (match-data--translate (- mb)))
+		       (funcall rep (match-string 0 str))))))
+	  (setq matches
+		(cons (if outside
+			  (match--substitute new fixedcase literal string
+					     subexp mb me)
+			(replace-match new fixedcase literal str subexp))
+		      (cons (substring string start mb) ; unmatched prefix
+			    matches))))
 	(setq start me))
       ;; Reconstruct a string from the pieces.
       (setq matches (cons (substring string start l) matches)) ; leftover

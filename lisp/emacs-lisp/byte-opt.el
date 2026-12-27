@@ -1790,6 +1790,8 @@ See Info node `(elisp) Integer Basics'."
          process-name process-plist process-query-on-exit-flag
          process-running-child-p process-sentinel process-thread
          process-tty-name process-type
+         ;; pcre-emacs.c
+         pcre pcre-quote pcre-regexp-p
          ;; search.c
          match-beginning match-end regexp-quote
          ;; sqlite.c
@@ -1895,6 +1897,8 @@ See Info node `(elisp) Integer Basics'."
          ;; minibuf.c
          minibuffer-contents minibuffer-contents-no-properties minibuffer-depth
          minibuffer-prompt minibuffer-prompt-end
+         ;; pcre-emacs.c
+         pcre-available-p
          ;; process.c
          process-list processp signal-names waiting-for-user-input-p
          ;; sqlite.c
@@ -1964,6 +1968,8 @@ See Info node `(elisp) Integer Basics'."
          string-search string-version-lessp take value<
          ;; json.c
          json-serialize json-parse-string
+         ;; pcre-emacs.c
+         pcre pcre-quote pcre-regexp-p
          ;; search.c
          regexp-quote
          ;; syntax.c

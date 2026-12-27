@@ -554,6 +554,7 @@ OPTION_DEFAULT_ON([libsystemd],[don't compile with libsystemd support])
 OPTION_DEFAULT_ON([cairo],[don't compile with Cairo drawing])
 OPTION_DEFAULT_OFF([cairo-xcb], [use XCB surfaces for Cairo support])
 OPTION_DEFAULT_ON([xml2],[don't compile with XML parsing support])
+OPTION_DEFAULT_ON([pcre2],[don't compile with support for PCRE regexps])
 OPTION_DEFAULT_OFF([imagemagick],[compile with ImageMagick image support])
 OPTION_DEFAULT_ON([native-image-api], [don't use native image APIs (GDI+ on Windows)])
 OPTION_DEFAULT_IFAVAILABLE([tree-sitter], [compile with tree-sitter])
@@ -5712,6 +5713,20 @@ fi
 AC_SUBST([LIBXML2_LIBS])
 AC_SUBST([LIBXML2_CFLAGS])
 
+### Use PCRE2 (-lpcre2-8) if available
+HAVE_PCRE2=no
+if test "${with_pcre2}" != "no"; then
+  EMACS_CHECK_MODULES([PCRE2], [libpcre2-8 >= 10.36])
+  if test "${HAVE_PCRE2}" = "yes"; then
+    AC_DEFINE([HAVE_PCRE2], [1],
+      [Define to 1 if you have the PCRE2 library (-lpcre2-8).])
+  else
+    AC_MSG_WARN([Emacs will not support PCRE regexps, which need libpcre2-8 >= 10.36.])
+  fi
+fi
+AC_SUBST([PCRE2_LIBS])
+AC_SUBST([PCRE2_CFLAGS])
+
 BLESSMAIL_TARGET=
 LIBS_MAIL=
 if test ! "$with_mailutils"; then
@@ -7488,7 +7503,7 @@ optsep=
 emacs_config_features=
 for opt in ACL BE_APP CAIRO DBUS FREETYPE GCONF GIF GLIB GMP GNUTLS GPM GSETTINGS \
  HARFBUZZ IMAGEMAGICK JPEG LCMS2 LIBOTF LIBSELINUX LIBSYSTEMD LIBXML2 \
- M17N_FLT MODULES NATIVE_COMP NOTIFY NS OLDXMENU PDUMPER PGTK PNG RSVG SECCOMP \
+ M17N_FLT MODULES NATIVE_COMP NOTIFY NS OLDXMENU PCRE2 PDUMPER PGTK PNG RSVG SECCOMP \
  SOUND SQLITE3 THREADS TIFF TOOLKIT_SCROLL_BARS TREE_SITTER \
  UNEXEC WEBP X11 XAW3D XDBE XFT XIM XINERAMA XINPUT2 XPM XRANDR XWIDGETS \
  X_TOOLKIT ZLIB; do
@@ -7564,6 +7579,7 @@ AS_ECHO(["  Does Emacs use -lXaw3d?                                 ${HAVE_XAW3D
   Does Emacs use -lselinux?                               ${HAVE_LIBSELINUX}
   Does Emacs use -lgnutls?                                ${HAVE_GNUTLS}
   Does Emacs use -lxml2?                                  ${HAVE_LIBXML2}
+  Does Emacs use -lpcre2-8?                               ${HAVE_PCRE2}
   Does Emacs use -lfreetype?                              ${HAVE_FREETYPE}
   Does Emacs use HarfBuzz?                                ${HAVE_HARFBUZZ}
   Does Emacs use -lm17n-flt?                              ${HAVE_M17N_FLT}

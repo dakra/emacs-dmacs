@@ -118,6 +118,13 @@ struct re_pattern_buffer
   /* If true, multi-byte form in the target of match should be
      recognized as a multibyte character.  */
   bool_bf target_multibyte : 1;
+
+  /* If non-null, the pattern is this PCRE regexp, and 'buffer' is not
+     used.  */
+  struct epcre_pattern *pcre;
+
+  /* If true, a match of the PCRE regexp must end at the bound.  */
+  bool_bf pcre_exact : 1;
 };
 
 /* Declarations for routines.  */

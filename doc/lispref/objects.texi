@@ -135,6 +135,9 @@ The interned symbol whose name is an empty string (@pxref{Symbol Type}).
 @item #'
 This is a shortcut for @code{function}, see @ref{Anonymous Functions}.
 
+@item #"@dots{}"
+A regular expression in the syntax of Perl (@pxref{PCRE Regexps}).
+
 @item #:
 @samp{#:@var{foo}} is an uninterned symbol whose name is @var{foo}
 (@pxref{Symbol Type}).

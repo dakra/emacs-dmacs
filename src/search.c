@@ -36,6 +36,7 @@ along with GNU Emacs.  If not, see <https://www.gnu.org/licenses/>.  */
 #include "composite.h"
 
 #include "regex-emacs.h"
+#include "pcre-emacs.h"
 
 #define REGEXP_CACHE_SIZE 20
 
@@ -75,9 +76,10 @@ static EMACS_INT boyer_moore (EMACS_INT, unsigned char *, ptrdiff_t,
 Lisp_Object re_match_object;
 
 static AVOID
-matcher_overflow (void)
+matcher_overflow (struct re_pattern_buffer *bufp)
 {
-  error ("Stack overflow in regexp matcher");
+  error (bufp->pcre ? "PCRE regexp takes too long to match"
+	 : "Stack overflow in regexp matcher");
 }
 
 static void
@@ -91,24 +93,71 @@ freeze_buffer_relocation (void)
 #endif
 }
 
+/* Move the gap of the current buffer to the byte position BYTEPOS.  Don't
+   stop on the way when the user quits.  */
+
+static void
+move_gap_to_byte (intmax_t bytepos)
+{
+  specpdl_ref count = SPECPDL_INDEX ();
+  specbind (Qinhibit_quit, Qt);
+  move_gap_both (BYTE_TO_CHAR (bytepos), bytepos);
+  unbind_to (count, Qnil);
+}
+
+/* If CP is a PCRE regexp, make sure that the gap is not in the part of the
+   current buffer that a match with it can look at when it is between the
+   byte positions FROM_BYTE and TO_BYTE.  The caller must use unbind_to
+   after the match.  */
+
+static void
+prepare_gap (struct regexp_cache *cp, ptrdiff_t from_byte, ptrdiff_t to_byte)
+{
+  if (!cp->buf.pcre)
+    return;
+
+  ptrdiff_t beg = max (BEGV_BYTE, from_byte - EPCRE_CONTEXT);
+  ptrdiff_t end = min (ZV_BYTE, to_byte + EPCRE_CONTEXT);
+  if (GPT_BYTE <= beg || end <= GPT_BYTE)
+    return;
+
+  ptrdiff_t gap = GPT_BYTE - beg < end - GPT_BYTE ? beg : end;
+  if (!NILP (BVAR (current_buffer, enable_multibyte_characters)))
+    for (int step = gap == beg ? -1 : 1;
+	 (BEGV_BYTE < gap && gap < ZV_BYTE
+	  && !CHAR_HEAD_P (FETCH_BYTE (gap)));
+	 gap += step)
+      continue;
+
+  /* When a match in this buffer has called Lisp, which now searches,
+     that match still has pointers to the text.  */
+  if (current_buffer->text->inhibit_shrinking)
+    record_unwind_protect_intmax (move_gap_to_byte, GPT_BYTE);
+  move_gap_to_byte (gap);
+}
+
 /* Compile a regexp and signal a Lisp error if anything goes wrong.
    PATTERN is the pattern to compile.
    CP is the place to put the result.
    TRANSLATE is a translation table for ignoring case, or nil for none.
    POSIX is true if we want full backtracking (POSIX style) for this pattern.
    False means backtrack only enough to get a valid match.
+   PCRE is true if PATTERN is a PCRE regexp, and MULTIBYTE if the text to
+   match is multibyte, which matters only for a PCRE regexp.
 
    The behavior also depends on Vsearch_spaces_regexp.  */
 
 static void
 compile_pattern_1 (struct regexp_cache *cp, Lisp_Object pattern,
-		   Lisp_Object translate, bool posix)
+		   Lisp_Object translate, bool posix, bool pcre,
+		   bool multibyte)
 {
   const char *whitespace_regexp;
   char *val;
 
   eassert (!cp->busy);
   cp->regexp = Qnil;
+  epcre_free (&cp->buf);
   cp->buf.translate = translate;
   cp->posix = posix;
   cp->buf.multibyte = STRING_MULTIBYTE (pattern);
@@ -117,6 +166,14 @@ compile_pattern_1 (struct regexp_cache *cp, Lisp_Object pattern,
     cp->f_whitespace_regexp = Vsearch_spaces_regexp;
   else
     cp->f_whitespace_regexp = Qnil;
+
+  if (pcre)
+    {
+      epcre_compile (&cp->buf, pattern, multibyte);
+      cp->syntax_table = Qt;
+      cp->regexp = Fcopy_sequence (pattern);
+      return;
+    }
 
   whitespace_regexp = STRINGP (Vsearch_spaces_regexp) ?
     SSDATA (Vsearch_spaces_regexp) : NULL;
@@ -200,6 +257,7 @@ compile_pattern (Lisp_Object pattern, struct re_registers *regp,
 		 Lisp_Object translate, bool posix, bool multibyte)
 {
   struct regexp_cache *cp, **cpp, **lru_nonbusy;
+  bool pcre = epcre_regexp_p (pattern);
 
   for (cpp = &searchbuf_head, lru_nonbusy = NULL; ; cpp = &cp->next)
     {
@@ -217,6 +275,9 @@ compile_pattern (Lisp_Object pattern, struct re_registers *regp,
           && !cp->busy
 	  && STRING_MULTIBYTE (cp->regexp) == STRING_MULTIBYTE (pattern)
 	  && !NILP (Fstring_equal (cp->regexp, pattern))
+	  && (pcre
+	      ? cp->buf.pcre && cp->buf.target_multibyte == multibyte
+	      : !cp->buf.pcre)
 	  && BASE_EQ (cp->buf.translate, translate)
 	  && cp->posix == posix
 	  && (BASE_EQ (cp->syntax_table, Qt)
@@ -236,7 +297,7 @@ compile_pattern (Lisp_Object pattern, struct re_registers *regp,
           cp = *cpp;
 	compile_it:
           eassert (!cp->busy);
-	  compile_pattern_1 (cp, pattern, translate, posix);
+	  compile_pattern_1 (cp, pattern, translate, posix, pcre, multibyte);
 	  break;
 	}
     }
@@ -254,8 +315,10 @@ compile_pattern (Lisp_Object pattern, struct re_registers *regp,
     re_set_registers (&cp->buf, regp, regp->num_regs, regp->start, regp->end);
 
   /* The compiled pattern can be used both for multibyte and unibyte
-     target.  But, we have to tell which the pattern is used for. */
+     target, unless it is a PCRE regexp.  But, we have to tell which the
+     pattern is used for. */
   cp->buf.target_multibyte = multibyte;
+  cp->buf.pcre_exact = pcre && EQ (pattern, Vpcre__match_to_bound);
   return cp;
 }
 
@@ -291,6 +354,8 @@ looking_at_1 (Lisp_Object string, bool posix, bool modify_data)
 
   /* Do a pending quit right away, to avoid paradoxical behavior */
   maybe_quit ();
+  specpdl_ref count = SPECPDL_INDEX ();
+  prepare_gap (cache_entry, PT_BYTE, ZV_BYTE);
 
   /* Get pointers and sizes of the two strings
      that make up the visible portion of the buffer. */
@@ -311,7 +376,6 @@ looking_at_1 (Lisp_Object string, bool posix, bool modify_data)
       s2 = 0;
     }
 
-  specpdl_ref count = SPECPDL_INDEX ();
   freeze_buffer_relocation ();
   freeze_pattern (cache_entry);
   re_match_object = Qnil;
@@ -323,7 +387,7 @@ looking_at_1 (Lisp_Object string, bool posix, bool modify_data)
   if (i == -2)
     {
       unbind_to (count, Qnil);
-      matcher_overflow ();
+      matcher_overflow (&cache_entry->buf);
     }
 
   val = (i >= 0 ? Qt : Qnil);
@@ -423,7 +487,7 @@ string_match_1 (Lisp_Object regexp, Lisp_Object string, Lisp_Object start,
     last_thing_searched = Qt;
 
   if (val == -2)
-    matcher_overflow ();
+    matcher_overflow (&cache_entry->buf);
   if (val < 0) return Qnil;
 
   if (modify_match_data)
@@ -512,7 +576,8 @@ fast_c_string_match_internal (Lisp_Object regexp,
   /* FIXME: This is expensive and not obviously correct when it makes
      a difference. I.e., no longer "fast", and may hide bugs.
      Something should be done about this.  */
-  regexp = string_make_unibyte (regexp);
+  if (!epcre_regexp_p (regexp))
+    regexp = string_make_unibyte (regexp);
   /* Record specpdl index because freeze_pattern pushes an
      unwind-protect on the specpdl.  */
   specpdl_ref count = SPECPDL_INDEX ();
@@ -535,10 +600,15 @@ ptrdiff_t
 fast_looking_at (Lisp_Object regexp, ptrdiff_t pos, ptrdiff_t pos_byte,
 		 ptrdiff_t limit, ptrdiff_t limit_byte, Lisp_Object string)
 {
-  bool multibyte;
   unsigned char *p1, *p2;
   ptrdiff_t s1, s2;
   ptrdiff_t len;
+  bool multibyte
+    = (STRINGP (string) ? STRING_MULTIBYTE (string)
+       : !NILP (BVAR (current_buffer, enable_multibyte_characters)));
+  struct regexp_cache *cache_entry
+    = compile_pattern (regexp, 0, Qnil, 0, multibyte);
+  specpdl_ref count = SPECPDL_INDEX ();
 
   if (STRINGP (string))
     {
@@ -550,7 +620,6 @@ fast_looking_at (Lisp_Object regexp, ptrdiff_t pos, ptrdiff_t pos_byte,
       s1 = 0;
       p2 = SDATA (string);
       s2 = SBYTES (string);
-      multibyte = STRING_MULTIBYTE (string);
     }
   else
     {
@@ -558,6 +627,7 @@ fast_looking_at (Lisp_Object regexp, ptrdiff_t pos, ptrdiff_t pos_byte,
 	pos_byte = CHAR_TO_BYTE (pos);
       if (limit_byte < 0)
 	limit_byte = CHAR_TO_BYTE (limit);
+      prepare_gap (cache_entry, pos_byte, limit_byte);
       pos_byte -= BEGV_BYTE;
       limit_byte -= BEGV_BYTE;
       p1 = BEGV_ADDR;
@@ -575,12 +645,8 @@ fast_looking_at (Lisp_Object regexp, ptrdiff_t pos, ptrdiff_t pos_byte,
 	  s1 = ZV_BYTE - BEGV_BYTE;
 	  s2 = 0;
 	}
-      multibyte = ! NILP (BVAR (current_buffer, enable_multibyte_characters));
     }
 
-  struct regexp_cache *cache_entry =
-    compile_pattern (regexp, 0, Qnil, 0, multibyte);
-  specpdl_ref count = SPECPDL_INDEX ();
   freeze_buffer_relocation ();
   freeze_pattern (cache_entry);
   re_match_object = STRINGP (string) ? string : Qnil;
@@ -1176,6 +1242,10 @@ search_buffer_re (Lisp_Object string, ptrdiff_t pos, ptrdiff_t pos_byte,
 
   maybe_quit ();		/* Do a pending quit right away,
 				   to avoid paradoxical behavior */
+  specpdl_ref count = SPECPDL_INDEX ();
+  prepare_gap (cache_entry, min (pos_byte, lim_byte),
+	       max (pos_byte, lim_byte));
+
   /* Get pointers and sizes of the two strings
      that make up the visible portion of the buffer. */
 
@@ -1195,7 +1265,6 @@ search_buffer_re (Lisp_Object string, ptrdiff_t pos, ptrdiff_t pos_byte,
       s2 = 0;
     }
 
-  specpdl_ref count = SPECPDL_INDEX ();
   freeze_buffer_relocation ();
   freeze_pattern (cache_entry);
 
@@ -1212,7 +1281,7 @@ search_buffer_re (Lisp_Object string, ptrdiff_t pos, ptrdiff_t pos_byte,
       if (val == -2)
         {
           unbind_to (count, Qnil);
-          matcher_overflow ();
+          matcher_overflow (bufp);
         }
       if (val >= 0)
         {
@@ -1258,7 +1327,7 @@ search_buffer_re (Lisp_Object string, ptrdiff_t pos, ptrdiff_t pos_byte,
       if (val == -2)
         {
           unbind_to (count, Qnil);
-          matcher_overflow ();
+          matcher_overflow (bufp);
         }
       if (val >= 0)
         {
@@ -1530,7 +1599,8 @@ search_buffer (Lisp_Object string, ptrdiff_t pos, ptrdiff_t pos_byte,
       return pos;
     }
 
-  if (RE && !(trivial_regexp_p (string) && NILP (Vsearch_spaces_regexp)))
+  if (RE && !(NILP (Vsearch_spaces_regexp) && trivial_regexp_p (string)
+	      && !epcre_regexp_p (string)))
     pos = search_buffer_re (string, pos, pos_byte, lim, lim_byte,
                             n, trt, inverse_trt, posix);
   else
@@ -3201,6 +3271,13 @@ DEFUN ("regexp-quote", Fregexp_quote, Sregexp_quote, 1, 1, 0,
                                 STRING_MULTIBYTE (string))
        : string);
   SAFE_FREE ();
+
+  /* STRING may be a PCRE regexp, but the result is none.  */
+  if (string_intervals (result)
+      && !NILP (Ftext_property_not_all (make_fixnum (0),
+					make_fixnum (SCHARS (result)),
+					Qpcre, Qnil, result)))
+    result = Fsubstring_no_properties (result, Qnil, Qnil);
   return result;
 }
 
@@ -3374,6 +3451,15 @@ the buffer.  If the buffer doesn't have a cache, the value is nil.  */)
   return val;
 }
 
+DEFUN ("pcre--depth", Fpcre__depth, Spcre__depth, 1, 1, 0,
+       doc: /* Return the number of groups in the PCRE regexp REGEXP.  */)
+  (Lisp_Object regexp)
+{
+  CHECK_STRING (regexp);
+  return make_fixnum (compile_pattern (regexp, NULL, Qnil, false, false)
+		      ->buf.re_nsub);
+}
+
 DEFUN ("re--describe-compiled", Fre__describe_compiled, Sre__describe_compiled,
        1, 2, 0,
        doc: /* Return a string describing the compiled form of REGEXP.
@@ -3388,6 +3474,8 @@ If RAW is non-nil, just return the actual bytecode.  */)
                        false,
                        !NILP (BVAR (current_buffer,
                                     enable_multibyte_characters)));
+  if (cache_entry->buf.pcre)
+    error ("Not available for PCRE regexps");
   if (!NILP (raw))
     return make_unibyte_string ((char *) cache_entry->buf.buffer,
                                 cache_entry->buf.used);
@@ -3493,6 +3581,7 @@ is to bind it with `let' around a small expression.  */);
   defsubr (&Smatch_data__translate);
   defsubr (&Sregexp_quote);
   defsubr (&Snewline_cache_check);
+  defsubr (&Spcre__depth);
   defsubr (&Sre__describe_compiled);
 
   pdumper_do_now_and_after_load (syms_of_search_for_pdumper);

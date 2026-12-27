@@ -263,6 +263,7 @@ case-sensitive.
 @ifnottex
 * Rx Notation::             An alternative, structured regexp notation.
 @end ifnottex
+* PCRE Regexps::            Regular expressions in the syntax of Perl.
 * Regexp Functions::        Functions for operating on regular expressions.
 * Regexp Problems::         Some problems and how they may be avoided.
 @end menu
@@ -1788,6 +1789,105 @@ dynamically scoped, and thus also available in functions called from
 @end defmac
 
 @end ifnottex
+
+@node PCRE Regexps
+@subsection PCRE Regular Expressions
+@cindex PCRE regexps
+@cindex Perl-compatible regular expressions
+
+  If Emacs was built with the library PCRE2, the search functions also
+take regexps in the syntax of Perl.  A PCRE regexp is a string with the
+text property @code{pcre} on all of its characters.  Everything that
+takes a regexp and passes it on to functions such as
+@code{re-search-forward}, @code{looking-at} or @code{string-match}
+accepts it, and match data and replacements work as usual.
+
+@cindex @samp{#"} read syntax
+  The read syntax for a PCRE regexp is @samp{#"@dots{}"}.  A backslash
+stands for itself in it.  A double quote after a backslash does not end
+the regexp, and both are part of it.
+@vindex print-pcre-syntax
+Functions such as @code{prin1} also use this syntax.  If you bind
+@code{print-pcre-syntax} to @code{nil}, they print a string with text
+properties, which other versions of Emacs can read.
+
+@example
+@group
+(string-match #"(\d+)\s*(?=px)" "width: 20 px")
+     @result{} 7
+(string-match "\\([0-9]+\\)" "width: 20 px")
+     @result{} 7
+@end group
+@end example
+
+  The manual page @code{pcre2pattern} describes the syntax.  In Emacs
+these rules apply:
+
+@itemize
+@item
+@samp{^} and @samp{$} match at the start and end of every line, and
+@samp{.} matches everything except a newline.  @samp{\A} and @samp{\z}
+match at the start and end of the accessible portion of the buffer.
+
+@item
+Matching ignores case if @code{case-fold-search} is non-@code{nil}.
+
+@item
+@samp{\w}, @samp{\d}, @samp{\s} and @samp{\b} go by the Unicode
+properties of characters, not by the syntax table.  There are no
+equivalents of @samp{\_<}, @samp{\s@var{code}}, @samp{\c@var{c}} and
+@samp{\=}, but @samp{\G} matches where a forward search started.
+
+@item
+Nothing matches a raw byte in multibyte text, not even @samp{[^a]}.
+
+@item
+@code{search-spaces-regexp} has no effect.
+
+@item
+In a search with a bound, a match has to end at or before the bound,
+while @samp{$}, @samp{\b} and lookahead see the text after it.  They see
+at least 1024 bytes there, and lookbehind sees at least 1024 bytes before
+the start of the search.
+
+@item
+A search signals an error if the regexp can match the text in so many
+ways that it takes too long.  Nested repetitions such as
+@samp{(?:\w+\s*)+} are the usual reason.  @samp{(?:\w+\s*+)++} does not
+have this problem, because @samp{++} never gives back what it matched.
+
+@item
+@code{posix-search-forward} and similar functions do not look for the
+longest match (@pxref{POSIX Regexps}).
+@end itemize
+
+  The two kinds of syntax cannot be mixed.  A string that has the text
+property only on a part of its characters, such as the result of
+@code{(concat "^" #"\d")}, signals the error @code{invalid-regexp} when it
+is used as a regexp.  Functions that put a regexp in Emacs syntax around
+their argument do not work with PCRE regexps for the same reason.
+
+@defun pcre regexp
+This function returns a copy of the string @var{regexp} that is a PCRE
+regexp.  It is for regexps that are not constants.
+@end defun
+
+@defun pcre-quote string
+This function is like @code{regexp-quote}, but returns a PCRE regexp.
+
+@example
+(re-search-forward (concat #"^\s*" (pcre-quote name) #"\s*="))
+@end example
+@end defun
+
+@defun pcre-regexp-p object
+This function returns @code{t} if @var{object} is a PCRE regexp.
+@end defun
+
+@defun pcre-available-p
+This function returns @code{t} if Emacs was built with PCRE2.  Without
+it, a search for a PCRE regexp signals an error.
+@end defun
 
 @node Regexp Functions
 @subsection Regular Expression Functions
