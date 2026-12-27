@@ -6,6 +6,10 @@ fixes and speed-ups.
 
 <img src="https://gist.githubusercontent.com/dakra/d27f0b0756f7968c8d5211d2f8acc844/raw/e8416d1790515b2cab930a1f5b8aba5fa7bfa92d/demo.webp" width="800" alt="A cursor that stretches between two places, a burning cursor trail from a Ghostty shader, and two windows of which the selected one has a border and the other one is dimmed">
 
+Replacing with a Perl-compatible regexp, with a preview while you type:
+
+<img src="https://gist.githubusercontent.com/dakra/d27f0b0756f7968c8d5211d2f8acc844/raw/fa0873f0013a93fcc572b99ae2279a5ceea1de5b/query-replace.webp" width="800" alt="Typing a regexp with three groups highlights the dates in a Lisp list, typing the replacement shows each date with the year first next to the old one, and an exclamation mark replaces them all">
+
 - **Cursor effects:** a cursor that stretches from place to place, several
   others, and cursor shaders written for the terminal
   [Ghostty](https://ghostty.org).
@@ -24,6 +28,8 @@ fixes and speed-ups.
 - **Perl-compatible regexps** (PCRE), 2 to 20 times as fast as those of
   Emacs: `C-M-s (foo|bar)\d+`, and `#"(foo|bar)\d+"` in Lisp code.  See
   [Regexps](#regexps).
+- **A preview in `query-replace`**: `M-%` shows the result while you type,
+  see [Search and replace](#search-and-replace).
 - **More than 100 fixes and speed-ups** in Emacs itself, over 20 of them for
   crashes and freezes and over 25 for wrong display.  For example, GNU
   Emacs can crash on a folded line in a buffer with non-ASCII text, show
@@ -39,12 +45,6 @@ A translucent and blurred background, and a video that keeps playing while
 Lisp is busy, on macOS:
 
 <img src="https://gist.githubusercontent.com/dakra/d27f0b0756f7968c8d5211d2f8acc844/raw/959661983a2973edbca7866b6a00e741f21f98c4/mac.webp" width="800" alt="An Emacs window whose background becomes translucent and then blurred, and a video in a buffer whose clock runs on while Emacs evaluates a Lisp function for three seconds">
-
-A background image, here with `gpu-background-image-opacity` at 0.5 and
-[NASA's photo of the Earth](https://www.nasa.gov/image-detail/fd02_for-pao/)
-from Artemis II:
-
-<img src="https://gist.githubusercontent.com/dakra/d27f0b0756f7968c8d5211d2f8acc844/raw/3e5222f338b01d375d3d436ffb6ca21f56b8c777/background-image.webp" width="800" alt="An Emacs window with Lisp code over a photo of the Earth, which the highlighted line and the mode line cover">
 
 A tree, a table and a QR code in the font Menlo with a `line-spacing` of
 0.2:
@@ -221,6 +221,12 @@ start with `ns-` only have an effect with Metal.  For example:
 (add-to-list 'default-frame-alist '(ns-background-blur . 20))
 ```
 
+A background image, here with `gpu-background-image-opacity` at 0.5 and
+[NASA's photo of the Earth](https://www.nasa.gov/image-detail/fd02_for-pao/)
+from Artemis II:
+
+<img src="https://gist.githubusercontent.com/dakra/d27f0b0756f7968c8d5211d2f8acc844/raw/3e5222f338b01d375d3d436ffb6ca21f56b8c777/background-image.webp" width="800" alt="An Emacs window with Lisp code over a photo of the Earth, which the highlighted line and the mode line cover">
+
 `M-x gpu-latency-report` starts recording how long presents take to
 reach the screen; call it again to see the numbers since the last
 report and a count of the presents by cause.  The times of the graphics
@@ -346,6 +352,12 @@ that.
 
 ## Multiple cursors
 
+Here they turn six lines into CSS variables.  Then `M-s m` in the prompt of
+`C-M-%` puts a cursor at each match of a regexp, see [Search and
+replace](#search-and-replace):
+
+<img src="https://gist.githubusercontent.com/dakra/d27f0b0756f7968c8d5211d2f8acc844/raw/d224a3207a811057c0ce420310ff16c9f3cb2d65/multi-cursor.webp" width="800" alt="Six cursors, one on each line, add two dashes, a colon and a semicolon to the lines, and after a search for the colors six cursors change them to upper case">
+
 | Key | Action |
 |---|---|
 | `C->`, `C-<` | Add a cursor at the next or previous match of the region, or on the next or previous line. |
@@ -391,6 +403,26 @@ nor point run once; list those that should run at all cursors in
 
 The node `(elisp) Multiple Cursors` in the manual describes what packages
 can do to support them.
+
+## Search and replace
+
+`M-%`, `C-M-%`, `replace-string` and `replace-regexp` read the text to
+replace and the replacement in one prompt, and the buffer shows what the
+matches will look like.  `RET` or `TAB` goes on to the replacement, `C-s` and
+`C-r` select a match.  `M-%` followed by one of these keys changes how to
+search and replace; `M-s` does the same, however the prompt was opened:
+
+| Key | Changes |
+| --- | --- |
+| `r`, `p` | Regexp, syntax of the regexp (PCRE or Emacs) |
+| `w`, `c`, `l` | Whole words, case, whether a space matches any whitespace |
+| `d`, `SPC` | Direction, whole buffer |
+| `q` | Ask about each match, or replace all |
+| `a` | Start at the selected match and ask from there |
+| `m` | Put a cursor at each match instead of replacing (see [Multiple cursors](#multiple-cursors)) |
+
+`(setopt query-replace-live nil)` brings back a prompt for each of the two,
+and `query-replace-show-preview` says what the preview looks like.
 
 ## Regexps
 

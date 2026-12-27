@@ -428,6 +428,8 @@ Replacement Commands
 * Replacement and Lax Matches::
                            Lax searching for text to replace.
 * Query Replace::          How to use querying.
+* Replacement Prompt::     Previewing the replacement, and changing
+                             how to search and replace.
 
 Commands for Fixing Typos
 

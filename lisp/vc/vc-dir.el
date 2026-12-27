@@ -1257,7 +1257,7 @@ with the command \\[fileloop-continue]."
   (interactive
    (let ((common
 	  (query-replace-read-args
-	   "Query replace regexp in marked files" t t)))
+	   "Query replace regexp in marked files" t t t)))
      (list (nth 0 common) (nth 1 common) (nth 2 common))))
   (dolist (file (mapcar #'car (vc-dir-marked-only-files-and-states)))
     (let ((buffer (get-file-buffer file)))

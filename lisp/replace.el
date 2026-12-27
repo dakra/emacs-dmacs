@@ -115,10 +115,40 @@ This variable affects only `query-replace-regexp'."
   :group 'matching
   :version "23.1")
 
-(defcustom query-replace-show-preview nil
+(defcustom query-replace-live t
+  "Non-nil means read both arguments of a replacement in one prompt.
+While you type, the prompt shows the matches and how they would look
+after the replacement, see `query-replace-show-preview'.  \\`RET' after
+the text to replace moves on to its replacement.
+
+In the prompt of the commands `query-replace', `query-replace-regexp',
+`replace-string' and `replace-regexp', the keys in
+`query-replace-live-switch-map' change how to search and replace.
+
+If this is nil, these commands and others that use the function
+`query-replace-read-args' have a prompt for each argument."
+  :type 'boolean
+  :group 'matching
+  :version "32.1")
+
+(defcustom query-replace-whole-buffer nil
+  "Non-nil means replace in the whole buffer, unless the region is active.
+If this is nil, a replacement starts at point.
+
+This is for the commands `query-replace', `query-replace-regexp',
+`replace-string' and `replace-regexp', also when Isearch starts them.
+\\`M-s SPC' in their prompt changes it for one replacement.  It has no
+effect if `query-replace-live' is nil."
+  :type 'boolean
+  :group 'matching
+  :version "32.1")
+
+(defcustom query-replace-show-preview 'both
   "Non-nil means show a preview of the result of a replacement.
 The matches visible in the window are shown as they would look after the
-replacement.  Replacements using \\, or \\# are not previewed.
+replacement.  Replacements using \\, or \\# are only previewed if
+`query-replace-live' is non-nil, and \\, only if `unsafep' finds that
+the expression is safe to evaluate.
 
 The value can be nil, for no preview; the symbol `replacement-only', to
 show the replacement alone; the symbol `both', to show the match and the
@@ -248,6 +278,27 @@ by this function to the end of values available via
                   (car search-ring)
                   (car (symbol-value query-replace-from-history-variable)))))
 
+(defun query-replace--separator ()
+  "Return the string to show between the arguments of a replacement.
+Return nil if `query-replace-from-to-separator' is nil."
+  (when query-replace-from-to-separator
+    ;; Check if the first non-whitespace char is displayable
+    (if (char-displayable-p
+         (string-to-char (string-replace
+                          " " "" query-replace-from-to-separator)))
+        query-replace-from-to-separator
+      " -> ")))
+
+(defun query-replace--warn-escape (regexp)
+  "Warn if REGEXP has \\n or \\t, which only match n and t in Emacs syntax."
+  (when (and (not (pcre-regexp-p regexp))
+             (string-match "\\(\\`\\|[^\\]\\)\\(\\\\\\\\\\)*\\(\\\\[nt]\\)"
+                           regexp))
+    (if (equal (match-string 3 regexp) "\\n")
+        (message "Note: `\\n' here doesn't match a newline; to do that, type C-q C-j instead")
+      (message "Note: `\\t' here doesn't match a tab; to do that, type C-q TAB"))
+    (sit-for 2)))
+
 (defun query-replace-read-from (prompt regexp-flag)
   "Query and return the FROM argument of a `query-replace' operation.
 Prompt with PROMPT.  REGEXP-FLAG non-nil means the response should be a regexp.
@@ -259,14 +310,7 @@ wants to replace FROM with TO."
               (seq-remove (lambda (from-to) (pcre-regexp-p (car from-to)))
                           query-replace-defaults)
             query-replace-defaults))
-         (separator-string
-          (when query-replace-from-to-separator
-            ;; Check if the first non-whitespace char is displayable
-            (if (char-displayable-p
-                 (string-to-char (string-replace
-                                  " " "" query-replace-from-to-separator)))
-                query-replace-from-to-separator
-              " -> ")))
+         (separator-string (query-replace--separator))
          (separator
           (when separator-string
             (propertize separator-string
@@ -334,17 +378,8 @@ wants to replace FROM with TO."
       (unless regexp-flag
         (setq from (search--set-pcre from nil)))
       (add-to-history query-replace-from-history-variable from nil t)
-      ;; Warn if user types \n or \t, but don't reject the input.
-      (and regexp-flag
-           (not (pcre-regexp-p from))
-           (string-match "\\(\\`\\|[^\\]\\)\\(\\\\\\\\\\)*\\(\\\\[nt]\\)" from)
-           (let ((match (match-string 3 from)))
-             (cond
-              ((string= match "\\n")
-               (message "Note: `\\n' here doesn't match a newline; to do that, type C-q C-j instead"))
-              ((string= match "\\t")
-               (message "Note: `\\t' here doesn't match a tab; to do that, just type TAB")))
-             (sit-for 2)))
+      (when regexp-flag
+        (query-replace--warn-escape from))
       (if (not to)
           from
         (add-to-history query-replace-to-history-variable to nil t)
@@ -517,6 +552,10 @@ in `replace-search'."
   (replace-preview-cleanup)
   (let ((nocasify (not (and case-replace case-fold)))
 	(literal (or (not regexp-flag) (eq regexp-flag 'literal)))
+	;; Do not open what is folded.
+	(search-invisible (if (eq search-invisible 'open)
+			      'can-be-opened
+			    search-invisible))
 	(limit (min (window-end nil t) (or end (point-max)))))
     (save-excursion
       (save-match-data
@@ -655,9 +694,31 @@ FROM when previewing the replacement (see `query-replace-show-preview')."
        to))
    (query-replace--regexp-flag from regexp-flag)))
 
-(defun query-replace-read-args (prompt regexp-flag &optional noerror no-highlight)
+(declare-function query-replace-live--count-rest "query-replace-live"
+                  (prompt from regexp-flag delimited backward match limit))
+(declare-function query-replace-live-read-args "query-replace-live"
+                  (prompt regexp-flag no-highlight switches &optional initial))
+
+(defun query-replace-read-args (prompt regexp-flag &optional noerror no-highlight switches)
+  "Read the arguments of a command like `query-replace'.
+Prompt with PROMPT.  REGEXP-FLAG non-nil means read a regexp.
+Signal an error if the buffer is read-only, unless NOERROR is non-nil.
+NO-HIGHLIGHT non-nil means do not show the matches in the buffer.
+
+The value is a list (FROM TO DELIMITED BACKWARD).
+
+SWITCHES non-nil means that the caller lets the user change how to
+search and replace; it is `query' if the command asks about each match
+and `all' if it does not.  The list then has a fifth element, SETTINGS,
+which is nil if the user changed nothing.  See `query-replace--perform'."
   (unless noerror
     (barf-if-buffer-read-only))
+  (if (and query-replace-live (not (minibufferp)))
+      (query-replace-live-read-args prompt regexp-flag no-highlight switches)
+    (query-replace--read-args prompt regexp-flag no-highlight)))
+
+(defun query-replace--read-args (prompt regexp-flag no-highlight)
+  "Do the work of `query-replace-read-args' with a prompt for each argument."
   (save-mark-and-excursion
     (let* ((query-replace-show-preview
             ;; No highlighting in this buffer means no preview in it.
@@ -707,6 +768,53 @@ FROM when previewing the replacement (see `query-replace-show-preview')."
                      (get-text-property 0 'isearch-regexp-function from)))
             backward))))
 
+(defun query-replace--call-with-settings (settings function)
+  "Call FUNCTION with variables bound so that it searches as SETTINGS say.
+SETTINGS is as in `query-replace--perform'."
+  (let ((fold (plist-member settings :case-fold))
+        (lax (plist-member settings :lax-whitespace)))
+    (let ((case-fold-search (if fold (cadr fold) case-fold-search))
+          (search-upper-case (and (not fold) search-upper-case))
+          (replace-lax-whitespace
+           (if lax (cadr lax) replace-lax-whitespace))
+          (replace-regexp-lax-whitespace
+           (if lax (cadr lax) replace-regexp-lax-whitespace)))
+      (funcall function))))
+
+(declare-function query-replace-live--add-cursors "query-replace-live"
+                  (from regexp-flag delimited start end backward noncontiguous))
+
+(defun query-replace--perform (from to query-flag regexp-flag delimited
+                                    start end backward noncontiguous settings)
+  "Call `perform-replace' with the changes that SETTINGS make.
+The other arguments are those of `perform-replace'.  SETTINGS is a
+property list with the switches that the user changed in the prompt:
+`:query' and `:regexp' replace QUERY-FLAG and REGEXP-FLAG, `:case-fold'
+and `:lax-whitespace' say how to search, and `:buffer' non-nil means
+replace in the whole buffer.  `:cursors' non-nil means put cursors at the
+matches instead of replacing them, see `query-replace-live--add-cursors'."
+  (when (plist-member settings :query)
+    (setq query-flag (plist-get settings :query)))
+  (when (plist-member settings :regexp)
+    (setq regexp-flag (plist-get settings :regexp)))
+  (when (plist-get settings :buffer)
+    (setq start (point-min) end (point-max) noncontiguous nil))
+  (query-replace--call-with-settings
+   settings
+   (lambda ()
+     (if (plist-get settings :cursors)
+         (query-replace-live--add-cursors from regexp-flag delimited
+                                          start end backward noncontiguous)
+       (let ((mark (mark-marker))
+             (origin (point-marker)))
+         (unwind-protect
+             (perform-replace from to query-flag regexp-flag delimited nil nil
+                              start end backward noncontiguous)
+           ;; `perform-replace' sets the mark at the start of the buffer.
+           (when (plist-get settings :buffer)
+             (set-marker mark origin))
+           (set-marker origin nil)))))))
+
 (defun query-replace-read-transpose-from-to ()
   "Transpose the FROM and TO arguments of a `query-replace' operation.
 If there is an active region in the minibuffer, transpose only those
@@ -736,7 +844,7 @@ transpose '\\=\\<[foo]\\> -> bar' to '\\=\\<bar\\> -> foo'."
       (when (< to-beg end to-end)     (setq to-end end))
       (transpose-regions from-beg from-end to-beg to-end)))))
 
-(defun query-replace (from-string to-string &optional delimited start end backward region-noncontiguous-p)
+(defun query-replace (from-string to-string &optional delimited start end backward region-noncontiguous-p settings)
   "Replace some occurrences of FROM-STRING with TO-STRING.
 As each match is found, the user must type a character saying
 what to do with it.  Type SPC or `y' to replace the match,
@@ -794,6 +902,9 @@ REGION-NONCONTIGUOUS-P are passed to `perform-replace' (which see).
 \(TO-STRING is passed to `perform-replace' as REPLACEMENTS and
 DELIMITED is passed as DELIMITED-FLAG.)
 
+SETTINGS is what the user changed in the prompt, see
+`query-replace--perform'.
+
 To customize possible responses, change the bindings in `query-replace-map'."
   (declare (interactive-args
 	    (start (use-region-beginning))
@@ -807,19 +918,21 @@ To customize possible responses, change the bindings in `query-replace-map'."
 		       (if (eq current-prefix-arg '-) " backward" " word")
 		     "")
 		   (if (use-region-p) " in region" ""))
-	   nil)))
+	   nil nil nil 'query)))
      (list (nth 0 common) (nth 1 common) (nth 2 common)
 	   ;; These are done separately here
 	   ;; so that command-history will record these expressions
 	   ;; rather than the values they had this time.
 	   (use-region-beginning) (use-region-end)
 	   (nth 3 common)
-	   (use-region-noncontiguous-p))))
-  (perform-replace from-string to-string t nil delimited nil nil start end backward region-noncontiguous-p))
+	   (use-region-noncontiguous-p)
+	   (nth 4 common))))
+  (query-replace--perform from-string to-string t nil delimited
+			  start end backward region-noncontiguous-p settings))
 
 (define-key esc-map "%" 'query-replace)
 
-(defun query-replace-regexp (regexp to-string &optional delimited start end backward region-noncontiguous-p)
+(defun query-replace-regexp (regexp to-string &optional delimited start end backward region-noncontiguous-p settings)
   "Replace some things after point matching REGEXP with TO-STRING.
 As each match is found, the user must type a character saying
 what to do with it.  Type \\`SPC' or \\`y' to replace the match,
@@ -831,7 +944,7 @@ of the region.  Otherwise, operate from point to the end of the buffer's
 accessible portion.
 
 When invoked interactively, matching a newline with `\\n' will not work;
-use \\`C-q C-j' instead.  To match a tab character (`\\t'), just press \\`TAB'.
+use \\`C-q C-j' instead.  To match a tab character (`\\t'), type \\`C-q TAB'.
 
 The current match of REGEXP is highlighted using
 the `query-replace' face.  Other matches of REGEXP are highlighted
@@ -899,7 +1012,10 @@ Arguments REGEXP, TO-STRING, DELIMITED, START, END, BACKWARD, and
 REGION-NONCONTIGUOUS-P are passed to `perform-replace' (which see).
 \(REGEXP is passed to `perform-replace' as FROM-STRING,
 TO-STRING is passed as REPLACEMENTS, and DELIMITED is passed
-as DELIMITED-FLAG.)"
+as DELIMITED-FLAG.)
+
+SETTINGS is what the user changed in the prompt, see
+`query-replace--perform'."
   (declare (interactive-args
 	    (start (use-region-beginning))
 	    (end (use-region-end))
@@ -913,15 +1029,17 @@ as DELIMITED-FLAG.)"
 		     "")
 		   " regexp"
 		   (if (use-region-p) " in region" ""))
-	   t)))
+	   t nil nil 'query)))
      (list (nth 0 common) (nth 1 common) (nth 2 common)
 	   ;; These are done separately here
 	   ;; so that command-history will record these expressions
 	   ;; rather than the values they had this time.
 	   (use-region-beginning) (use-region-end)
 	   (nth 3 common)
-	   (use-region-noncontiguous-p))))
-  (perform-replace regexp to-string t t delimited nil nil start end backward region-noncontiguous-p))
+	   (use-region-noncontiguous-p)
+	   (nth 4 common))))
+  (query-replace--perform regexp to-string t t delimited
+			  start end backward region-noncontiguous-p settings))
 
 (define-key esc-map [?\C-%] 'query-replace-regexp)
 
@@ -987,7 +1105,7 @@ Arguments REGEXP, START, END, and REGION-NONCONTIGUOUS-P are passed to
 		to-strings ""))))
     (perform-replace regexp replacements t t nil n nil start end nil region-noncontiguous-p)))
 
-(defun replace-string (from-string to-string &optional delimited start end backward region-noncontiguous-p)
+(defun replace-string (from-string to-string &optional delimited start end backward region-noncontiguous-p settings)
   "Replace occurrences of FROM-STRING with TO-STRING.
 Preserve case in each match if `case-replace' and `case-fold-search'
 are non-nil and FROM-STRING has no uppercase letters.
@@ -1016,7 +1134,8 @@ enabled and the mark is active, operates on the contents of the region;
 otherwise from point to the end of the buffer's accessible portion.
 
 Arguments BACKWARD and REGION-NONCONTIGUOUS-P are passed
-to `perform-replace' (which see).
+to `perform-replace' (which see).  SETTINGS is what the user changed in
+the prompt, see `query-replace--perform'.
 
 Use \\<minibuffer-local-map>\\[next-history-element] \
 to pull the last incremental search string to the minibuffer
@@ -1044,14 +1163,16 @@ and TO-STRING is also null.)"
 		     "")
 		   " string"
 		   (if (use-region-p) " in region" ""))
-	   nil)))
+	   nil nil nil 'all)))
      (list (nth 0 common) (nth 1 common) (nth 2 common)
 	   (use-region-beginning) (use-region-end)
 	   (nth 3 common)
-	   (use-region-noncontiguous-p))))
-  (perform-replace from-string to-string nil nil delimited nil nil start end backward region-noncontiguous-p))
+	   (use-region-noncontiguous-p)
+	   (nth 4 common))))
+  (query-replace--perform from-string to-string nil nil delimited
+			  start end backward region-noncontiguous-p settings))
 
-(defun replace-regexp (regexp to-string &optional delimited start end backward region-noncontiguous-p)
+(defun replace-regexp (regexp to-string &optional delimited start end backward region-noncontiguous-p settings)
   "Replace things after point matching REGEXP with TO-STRING.
 Preserve case in each match if `case-replace' and `case-fold-search'
 are non-nil and REGEXP has no uppercase letters.
@@ -1077,7 +1198,8 @@ replace backward.
 Fourth and fifth arg START and END specify the region to operate on.
 
 Arguments BACKWARD and REGION-NONCONTIGUOUS-P are passed
-to `perform-replace' (which see).
+to `perform-replace' (which see).  SETTINGS is what the user changed in
+the prompt, see `query-replace--perform'.
 
 In TO-STRING, `\\&' stands for whatever matched the whole of REGEXP,
 and `\\=\\N' (where N is a digit) stands for whatever matched
@@ -1127,12 +1249,14 @@ which will run faster and will not set the mark or print anything."
 		     "")
 		   " regexp"
 		   (if (use-region-p) " in region" ""))
-	   t)))
+	   t nil nil 'all)))
      (list (nth 0 common) (nth 1 common) (nth 2 common)
 	   (use-region-beginning) (use-region-end)
 	   (nth 3 common)
-	   (use-region-noncontiguous-p))))
-  (perform-replace regexp to-string nil t delimited nil nil start end backward region-noncontiguous-p))
+	   (use-region-noncontiguous-p)
+	   (nth 4 common))))
+  (query-replace--perform regexp to-string nil t delimited
+			  start end backward region-noncontiguous-p settings))
 
 
 (defvar regexp-history nil
@@ -3081,6 +3205,7 @@ a string, it is first passed through `prin1-to-string'
 with the `noescape' argument set.
 
 `match-data' is preserved across the call."
+  (declare (side-effect-free t))
   (string-replace "\\" "\\\\"
 		  (if (stringp replacement)
 		      replacement
@@ -3396,6 +3521,7 @@ characters."
          (last-was-act-and-show)
          (update-stack t)
          (replace-count 0)
+         (match-count nil)
          (skip-read-only-count 0)
          (skip-filtered-count 0)
          (skip-invisible-count 0)
@@ -3625,7 +3751,23 @@ characters."
 			  (format message
                                   (query-replace-descr from-string)
                                   (query-replace-descr
-                                   replacement-presentation))))
+                                   replacement-presentation)))
+			 ;; `act-and-show' has put this match on the stack.
+			 (index (+ (length stack)
+				   (if last-was-act-and-show 0 1))))
+		    (when (and query-replace-live (not match-count))
+		      (when-let* ((rest (query-replace-live--count-rest
+					 prompt from-string regexp-flag
+					 delimited-flag backward
+					 real-match-data limit)))
+			(setq match-count (+ index rest))))
+		    (when match-count
+		      (setq prompt
+			    (concat (propertize
+				     (format lazy-count-prefix-format
+					     index match-count)
+				     'face 'minibuffer-prompt)
+				    prompt)))
                     ;; Use `read-key' so that escape sequences on TTYs
                     ;; are properly mapped back to the intended key.
 		    (setq key (read-key prompt)))
@@ -3672,6 +3814,7 @@ characters."
 			       (goto-char (nth 0 elt))
 			       (setq replaced (nth 1 elt)
 				     backup-elt (and (eq replaced t) elt)
+				     last-was-act-and-show nil
 				     real-match-data
 				     (replace-match-data
 				      nil real-match-data
@@ -3866,7 +4009,7 @@ characters."
 				  real-match-data backward)
 				 replaced t)
 			   (setq next-replacement-replaced next-replacement))
-			 (setq done t))
+			 (setq done t update-stack (not last-was-act-and-show)))
 
 			((eq def 'delete-and-edit)
 			 (replace-match "" t t)
@@ -3913,6 +4056,11 @@ characters."
 			       (append (listify-key-sequence key)
 				       unread-command-events))
 			 (setq done t)))
+		  (unless (memq def '( act act-and-show skip edit-replacement
+				       edit-replacement-exact-case
+				       help recenter))
+		    ;; There can be more or fewer matches now.
+		    (setq match-count nil))
 		  (when query-replace-lazy-highlight
 		    ;; Force lazy rehighlighting only after replacements.
 		    (if (not (memq def '(skip backup)))
