@@ -1900,7 +1900,12 @@ process_quit_flag (void)
   if (EQ (flag, Qkill_emacs))
     Fkill_emacs (Qnil, Qnil);
   if (EQ (Vthrow_on_input, flag))
-    Fthrow (Vthrow_on_input, Qt);
+    {
+      /* More input can arrive before the 'catch' is reached.  It must not
+	 set quit-flag again, because that would quit after the 'catch'.  */
+      Vthrow_on_input = Qnil;
+      Fthrow (flag, Qt);
+    }
   quit ();
 }
 
