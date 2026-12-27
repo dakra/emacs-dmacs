@@ -29,7 +29,7 @@
               '(emacs-repository-get-version)' '"${self.rev or "unknown"}"'
           '';
 
-          buildInputs = old.buildInputs ++ [ pkgs.libGL ] ++ libraries;
+          buildInputs = old.buildInputs ++ [ pkgs.libGL pkgs.pcre2 ] ++ libraries;
           configureFlags = old.configureFlags ++ [ "--with-gpu" ];
 
           meta = old.meta // {

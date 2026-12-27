@@ -139,6 +139,9 @@ one; set `EMACS_GPU_SOFTWARE=1` to draw with that.  Tooltips always use
 the stock renderer.  After a reset of the GPU the frames use the stock
 renderer; `M-x gpu-enable` makes the selected one use the backend again.
 
+PCRE regexps need PCRE2 10.36 or later, in the package `libpcre2-dev` or
+`pcre2-devel`.  `configure` prints a warning if it is missing.
+
 Playing videos needs `libmpv.so.2`, at run time only.  Some systems have
 it in the package of mpv, others in one of its own, such as `libmpv2`.
 

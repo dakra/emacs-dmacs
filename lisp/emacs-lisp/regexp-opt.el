@@ -159,17 +159,19 @@ This means the number of non-shy regexp grouping constructs
   (save-match-data
     ;; Hack to signal an error if REGEXP does not have balanced parentheses.
     (string-match regexp "")
-    ;; Count the number of open parentheses in REGEXP.
-    (let ((count 0) start last)
-      (while (string-match "\\\\(\\(\\?[0-9]*:\\)?" regexp start)
-	(setq start (match-end 0))	      ; Start of next search.
-	(when (and (not (match-beginning 1))
-		   (subregexp-context-p regexp (match-beginning 0) last))
-	  ;; It's not a shy group and it's not inside brackets or after
-	  ;; a backslash: it's really a group-open marker.
-	  (setq last start)	    ; Speed up next regexp-opt-re-context-p.
-	  (setq count (1+ count))))
-      count)))
+    (if (pcre-regexp-p regexp)
+        (pcre--depth regexp)
+      ;; Count the number of open parentheses in REGEXP.
+      (let ((count 0) start last)
+        (while (string-match "\\\\(\\(\\?[0-9]*:\\)?" regexp start)
+	  (setq start (match-end 0))	      ; Start of next search.
+	  (when (and (not (match-beginning 1))
+		     (subregexp-context-p regexp (match-beginning 0) last))
+	    ;; It's not a shy group and it's not inside brackets or after
+	    ;; a backslash: it's really a group-open marker.
+	    (setq last start)	    ; Speed up next regexp-opt-re-context-p.
+	    (setq count (1+ count))))
+        count))))
 
 ;;; Workhorse functions.
 

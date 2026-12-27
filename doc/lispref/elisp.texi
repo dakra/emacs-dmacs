@@ -1353,6 +1353,7 @@ Regular Expressions
 @ifnottex
 * Rx Notation::             An alternative, structured regexp notation.
 @end ifnottex
+* PCRE Regexps::            Regular expressions in the syntax of Perl.
 * Regexp Functions::        Functions for operating on regular expressions.
 * Regexp Problems::         Some problems and how they may be avoided.
 

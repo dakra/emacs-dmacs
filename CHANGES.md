@@ -613,6 +613,12 @@ branch `dmacs`.
 
 ## Search
 
+- **Add PCRE regexps**: with the library PCRE2, all search functions of
+  Lisp also take regexps in the syntax of Perl, with lookaround, named
+  groups and Unicode properties.  In Lisp code they are written
+  `#"\d+(?=px)"`, without doubled backslashes; `(pcre STRING)` makes one
+  from a string.  PCRE2 compiles them to machine code: a search takes
+  between half and a twentieth of the time of a regexp in Emacs syntax.
 - **Don't skip a match after 'u' in 'query-replace-regexp'**: when matches
   touch each other, as those of `a\|b` in "abab", `u` and `U` do not leave out
   a later match, and going back with `^` over a replaced match does not ask
