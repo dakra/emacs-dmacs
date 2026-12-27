@@ -630,7 +630,7 @@ To evaluate a form without viewing the buffer, see `ibuffer-do-eval'."
 (define-ibuffer-op query-replace (&rest args)
   "Perform a `query-replace' in marked buffers."
   (:interactive
-   (query-replace-read-args "Query replace" t t)
+   (query-replace-read-args "Query replace" nil t t)
    :opstring "replaced in"
    :complex t
    :modifier-p :maybe)
@@ -646,7 +646,7 @@ To evaluate a form without viewing the buffer, see `ibuffer-do-eval'."
 (define-ibuffer-op query-replace-regexp (&rest args)
   "Perform a `query-replace-regexp' in marked buffers."
   (:interactive
-   (query-replace-read-args "Query replace regexp" t t)
+   (query-replace-read-args "Query replace regexp" t t t)
    :opstring "replaced in"
    :complex t
    :modifier-p :maybe)
