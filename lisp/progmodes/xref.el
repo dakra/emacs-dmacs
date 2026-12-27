@@ -927,7 +927,7 @@ some of the references to the identifiers."
   (interactive
    (let* ((fr
            (if current-prefix-arg
-               (read-regexp "Query-replace (regexp)" ".*")
+               (read-regexp "Query-replace (regexp)" ".*" nil t)
              ".*"))
           (prompt (if current-prefix-arg
                       (format "Query-replace (regexp) %s with: " fr)

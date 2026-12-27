@@ -259,7 +259,7 @@ Uses `read-regexp' to read the regexp."
   ;; Most code from `multi-occur-in-matching-buffers'
   ;; and `kill-matching-buffers'.
   (let ((bufregexp
-	 (read-regexp "Search in buffers whose names match regexp")))
+	 (read-regexp "Search in buffers whose names match regexp" nil nil t)))
     (when bufregexp
       (delq nil (mapcar (lambda (buf)
 			  (when (string-match bufregexp (buffer-name buf))

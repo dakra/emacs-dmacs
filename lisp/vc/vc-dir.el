@@ -1235,7 +1235,7 @@ when it decides whether to split the window horizontally or vertically."
 For marked directories, use the files displayed from those directories.
 Stops when a match is found.
 To continue searching for next match, use command \\[fileloop-continue]."
-  (interactive "sSearch marked files (regexp): ")
+  (interactive (list (read-regexp "Search marked files (regexp): " nil nil t)))
   (tags-search regexp
                (mapcar #'car (vc-dir-marked-only-files-and-states))))
 
