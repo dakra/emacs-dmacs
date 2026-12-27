@@ -373,8 +373,8 @@ button.
 bring up menus.
 
 @table @kbd
-@item C-mouse-1
-@kindex C-mouse-1
+@item C-S-mouse-1
+@kindex C-S-mouse-1
 This menu is for selecting a buffer.
 
 The MSB (``mouse select buffer'') global minor mode makes this

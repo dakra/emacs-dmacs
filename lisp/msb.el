@@ -1112,7 +1112,7 @@ variable `msb-menu-cond'."
                 buffers-menu)))))
 
 ;; Snarf current bindings of `mouse-buffer-menu' (normally
-;; C-down-mouse-1).
+;; C-S-down-mouse-1).
 (defvar-keymap msb-mode-map
   "<remap> <mouse-buffer-menu>" #'msb)
 

@@ -3369,6 +3369,27 @@ ns_draw_fringe_bitmap (struct window *w, struct glyph_row *row,
 }
 
 
+void
+ns_use_cursor_color (struct frame *f, unsigned long color, bool on)
+/* --------------------------------------------------------------------------
+     Make COLOR the cursor color of F if ON, or else restore the one that F
+     had before.
+   -------------------------------------------------------------------------- */
+{
+  static NSColor *saved_color;
+
+  if (on)
+    {
+      saved_color = FRAME_CURSOR_COLOR (f);
+      FRAME_CURSOR_COLOR (f) = [[NSColor colorWithUnsignedLong: color] retain];
+    }
+  else
+    {
+      [FRAME_CURSOR_COLOR (f) release];
+      FRAME_CURSOR_COLOR (f) = saved_color;
+    }
+}
+
 static void
 ns_draw_window_cursor (struct window *w, struct glyph_row *glyph_row,
 		       int x, int y, enum text_cursor_kinds cursor_type,

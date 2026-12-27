@@ -554,6 +554,9 @@ struct glyph
   /* True means don't display cursor here.  */
   bool_bf avoid_cursor_p : 1;
 
+  /* True means a secondary cursor is on this glyph.  */
+  bool_bf secondary_cursor_p : 1;
+
   /* Resolved bidirectional level of this character [0..127].  */
   unsigned resolved_level : 7;
 
@@ -683,6 +686,7 @@ struct glyph
       && (X)->left_box_line_p == (Y)->left_box_line_p		\
       && (X)->right_box_line_p == (Y)->right_box_line_p		\
       && (X)->voffset == (Y)->voffset				\
+      && (X)->secondary_cursor_p == (Y)->secondary_cursor_p	\
       /* A cursor is as high as its glyph.  */			\
       && (X)->ascent == (Y)->ascent				\
       && (X)->descent == (Y)->descent				\
@@ -1129,6 +1133,11 @@ struct glyph_row
   /* True means this row currently shows the cursor in the right fringe.  */
   bool_bf cursor_in_fringe_p : 1;
 
+  /* True means this row has secondary cursors, and that one of them is in
+     the fringe.  */
+  bool_bf secondary_cursor_p : 1;
+  bool_bf secondary_cursor_in_fringe_p : 1;
+
   /* True means the last glyph in the row is part of an ellipsis.  */
   bool_bf ends_in_ellipsis_p : 1;
 
@@ -1157,6 +1166,11 @@ struct glyph_row
 
   /* Continuation lines width at the start of the row.  */
   int continuation_lines_width;
+
+  /* If the window is scrolled horizontally past the end of this line, the
+     number of pixels between that and the first visible column.  It
+     includes a sign for truncation in the place of the newline.  */
+  int hscroll_gap;
 
 #ifdef HAVE_WINDOW_SYSTEM
   /* Non-NULL means the current clipping area.  This is temporarily
@@ -2525,6 +2539,10 @@ struct it
   /* True means cursor shouldn't be displayed here.  */
   bool_bf avoid_cursor_p : 1;
 
+  /* True means that the row above, not the current one, displays the cursor
+     of the position the current row starts at.  */
+  bool_bf start_cursor_above_p : 1;
+
   /* Display table in effect or null for none.  */
   struct Lisp_Char_Table *dp;
 
@@ -3679,6 +3697,8 @@ extern void get_phys_cursor_geometry (struct window *, struct glyph_row *,
                                       struct glyph *, int *, int *, int *);
 extern void erase_phys_cursor (struct window *);
 extern void display_and_set_cursor (struct window *, bool, int, int, int, int);
+extern void display_window_cursors (struct window *, int, int, int, int);
+extern void use_secondary_cursor_color (struct window *, bool);
 extern void gui_update_cursor (struct frame *, bool);
 extern void gui_clear_cursor (struct window *);
 extern void gui_draw_vertical_border (struct window *w);

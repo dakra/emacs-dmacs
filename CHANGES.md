@@ -631,6 +631,17 @@ branch `dmacs`.
 
 ## Editing and commands
 
+- **Add multiple cursors**: `C->` and `C-<` add cursors at the next and
+  previous match, `M-s m` at all matches and `C-<mouse-1>` where you click;
+  `C-v` and `M-v` then go from one to the next.  The buffer menu moves from
+  `C-<mouse-1>` to `C-S-<mouse-1>`.  `command-execute` runs a command at all
+  cursors: hooks run once, questions are asked once, each cursor has its own
+  kill ring, cursors that meet are merged, and one undo takes back a command
+  everywhere.  With 1000 cursors, typing a character takes about 13 ms.
+  Redisplay draws the other cursors at overlays with the property
+  `secondary-cursor`.  They look like the main one and blink with it; the
+  background of the face `secondary-cursor` gives them another color.  Text
+  terminals show them in this face.
 - **Honor SBEG..SEND in 'replace-region-contents' fallback**:
   with a SOURCE of the form `[SBUF SBEG SEND]`,
   `replace-region-contents` inserts only that range when the comparison

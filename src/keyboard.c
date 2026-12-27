@@ -750,6 +750,10 @@ recursive_edit_1 (void)
   */
   specbind (Qundo_auto__undoably_changed_buffers, Qnil);
 
+  /* Input that commands read in the recursive edit does not answer a
+     question of the command that called it.  */
+  specbind (Qreplayed_input, Qnil);
+
   val = command_loop ();
   if (EQ (val, Qt))
     quit ();
@@ -1892,6 +1896,27 @@ adjust_point_for_property (ptrdiff_t last_pt, bool modified)
 	}
       check_invisible = false;
     }
+}
+
+DEFUN ("internal--adjust-point", Finternal__adjust_point,
+       Sinternal__adjust_point, 1, 2, 0,
+       doc: /* Move point out of invisible or replaced text and compositions.
+This is what the command loop does with point after each command.
+LAST-POINT is the position of point before the command.  MODIFIED means
+that the command changed the text of the buffer.  Do nothing if
+`disable-point-adjustment' or `global-disable-point-adjustment' is
+non-nil, or if the selected window shows another buffer.  */)
+  (Lisp_Object last_point, Lisp_Object modified)
+{
+  EMACS_INT last_pt = fix_position (last_point);
+
+  if (last_pt != PT
+      && NILP (Vdisable_point_adjustment)
+      && NILP (Vglobal_disable_point_adjustment)
+      && XBUFFER (XWINDOW (selected_window)->contents) == current_buffer)
+    adjust_point_for_property (clip_to_bounds (BEGV, last_pt, ZV),
+			       !NILP (modified));
+  return Qnil;
 }
 
 /* Subroutine for safe_run_hooks: run the hook's function.
@@ -11172,6 +11197,48 @@ void init_raw_keybuf_count (void)
 
 /* Get a character from the tty.  */
 
+/* A command that runs at several cursors asks its questions only once.
+   While it runs, `replayed-input' is a cons in a list whose next
+   elements are the answers (KIND PROMPT . ANSWER).  If one of them has
+   this KIND and PROMPT, store the answer in *VAL, advance the list to
+   that element and return true.  */
+
+bool
+replay_input (Lisp_Object kind, Lisp_Object prompt, Lisp_Object *val)
+{
+  if (!CONSP (Vreplayed_input))
+    return false;
+  Lisp_Object tail = XCDR (Vreplayed_input);
+  FOR_EACH_TAIL_SAFE (tail)
+    {
+      Lisp_Object entry = XCAR (tail);
+      if (CONSP (entry) && EQ (XCAR (entry), kind) && CONSP (XCDR (entry))
+	  && !NILP (Fequal (XCAR (XCDR (entry)), prompt)))
+	{
+	  Vreplayed_input = tail;
+	  *val = XCDR (XCDR (entry));
+	  return true;
+	}
+    }
+  return false;
+}
+
+/* Add the answer VAL to PROMPT of KIND to the list that `replayed-input'
+   is in, at the current place, and return VAL.  */
+
+Lisp_Object
+record_input (Lisp_Object kind, Lisp_Object prompt, Lisp_Object val)
+{
+  if (CONSP (Vreplayed_input))
+    {
+      Lisp_Object next = Fcons (Fcons (kind, Fcons (prompt, val)),
+				XCDR (Vreplayed_input));
+      XSETCDR (Vreplayed_input, next);
+      Vreplayed_input = next;
+    }
+  return val;
+}
+
 /* Read input events until we get one that's acceptable for our purposes.
 
    If NO_SWITCH_FRAME, switch-frame events are stashed
@@ -11343,6 +11410,9 @@ If `inhibit-interaction' is non-nil, this function will signal an
 {
   Lisp_Object val;
 
+  if (replay_input (Qread_char, prompt, &val))
+    return val;
+
   barf_if_interaction_inhibited ();
 
   if (! NILP (prompt))
@@ -11352,8 +11422,10 @@ If `inhibit-interaction' is non-nil, this function will signal an
     }
   val = read_filtered_event (1, 1, 1, ! NILP (inherit_input_method), seconds);
 
-  return (!FIXNUMP (val) ? Qnil
-	  : make_fixnum (char_resolve_modifier_mask (XFIXNUM (val))));
+  return record_input (Qread_char, prompt,
+		       (!FIXNUMP (val) ? Qnil
+			: make_fixnum (char_resolve_modifier_mask
+				       (XFIXNUM (val)))));
 }
 
 DEFUN ("read-event", Fread_event, Sread_event, 0, 3, 0,
@@ -11381,6 +11453,11 @@ If `inhibit-interaction' is non-nil, this function will signal an
 `inhibited-interaction' error.  */)
   (Lisp_Object prompt, Lisp_Object inherit_input_method, Lisp_Object seconds)
 {
+  Lisp_Object val;
+
+  if (replay_input (Qread_event, prompt, &val))
+    return val;
+
   barf_if_interaction_inhibited ();
 
   if (! NILP (prompt))
@@ -11388,7 +11465,12 @@ If `inhibit-interaction' is non-nil, this function will signal an
       cancel_echoing ();
       message_with_string ("%s", prompt, 0);
     }
-  return read_filtered_event (0, 0, 0, ! NILP (inherit_input_method), seconds);
+  val = read_filtered_event (0, 0, 0, ! NILP (inherit_input_method), seconds);
+  /* `sit-for', which has no prompt, puts an event that ends the wait back
+     into the queue, so that event is not an answer.  */
+  record_input (Qread_event, prompt,
+		NILP (seconds) || !NILP (prompt) ? val : Qnil);
+  return val;
 }
 
 DEFUN ("read-char-exclusive", Fread_char_exclusive, Sread_char_exclusive, 0, 3, 0,
@@ -11420,6 +11502,9 @@ If `inhibit-interaction' is non-nil, this function will signal an
 {
   Lisp_Object val;
 
+  if (replay_input (Qread_char_exclusive, prompt, &val))
+    return val;
+
   barf_if_interaction_inhibited ();
 
   if (! NILP (prompt))
@@ -11430,8 +11515,10 @@ If `inhibit-interaction' is non-nil, this function will signal an
 
   val = read_filtered_event (1, 1, 0, ! NILP (inherit_input_method), seconds);
 
-  return (!FIXNUMP (val) ? Qnil
-	  : make_fixnum (char_resolve_modifier_mask (XFIXNUM (val))));
+  return record_input (Qread_char_exclusive, prompt,
+		       (!FIXNUMP (val) ? Qnil
+			: make_fixnum (char_resolve_modifier_mask
+				       (XFIXNUM (val)))));
 }
 
 
@@ -12520,6 +12607,12 @@ read_key_sequence_vs (Lisp_Object prompt, Lisp_Object continue_echo,
 		      Lisp_Object cmd_loop, bool allow_string,
 		      bool disable_text_conversion)
 {
+  Lisp_Object kind = (allow_string ? Qread_key_sequence
+		      : Qread_key_sequence_vector);
+  Lisp_Object val;
+  if (replay_input (kind, prompt, &val))
+    return val;
+
   specpdl_ref count = SPECPDL_INDEX ();
 
   if (!NILP (prompt))
@@ -12563,9 +12656,9 @@ read_key_sequence_vs (Lisp_Object prompt, Lisp_Object continue_echo,
       maybe_quit ();
     }
 
-  return unbind_to (count,
+  return record_input (kind, prompt, unbind_to (count,
 		    ((allow_string ? make_event_array : Fvector)
-		     (i, keybuf)));
+		     (i, keybuf))));
 }
 
 DEFUN ("read-key-sequence", Fread_key_sequence, Sread_key_sequence, 1, 6, 0,
@@ -14379,6 +14472,7 @@ This is effective only in `noninteractive' sessions.  */);
   defsubr (&Sread_char);
   defsubr (&Sread_char_exclusive);
   defsubr (&Sread_event);
+  defsubr (&Sinternal__adjust_point);
 
   DEFVAR_LISP ("last-command-event", last_command_event,
 		     doc: /* Last input event of a key sequence that called a command.
@@ -14645,6 +14739,21 @@ not count as a control character; rather, it counts as a character
 with no modifiers; thus, setting `extra-keyboard-modifiers' to zero
 cancels any modification.  */);
   extra_keyboard_modifiers = 0;
+
+  DEFSYM (Qread_event, "read-event");
+  DEFSYM (Qread_char_exclusive, "read-char-exclusive");
+  DEFSYM (Qread_key_sequence, "read-key-sequence");
+  DEFSYM (Qread_key_sequence_vector, "read-key-sequence-vector");
+  DEFSYM (Qreplayed_input, "replayed-input");
+  DEFVAR_LISP ("replayed-input", Vreplayed_input,
+	       doc: /* Place in the list of the answers that a command has read.
+If this is a cons, the functions that read input first search the rest of
+that list for an element (FUNCTION PROMPT . ANSWER) with their name and
+prompt.  If there is one, they return ANSWER without asking, and the
+search continues after that element the next time.  Otherwise they read
+input as usual, and add the answer to the list here.  This lets a command
+that runs at several cursors ask its questions once.  */);
+  Vreplayed_input = Qnil;
 
   DEFSYM (Qdeactivate_mark, "deactivate-mark");
   DEFVAR_LISP ("deactivate-mark", Vdeactivate_mark,
