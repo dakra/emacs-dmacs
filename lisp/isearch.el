@@ -2521,6 +2521,9 @@ the beginning or the end of the string need not match a symbol boundary."
                  "25.1"))
 
 
+(declare-function query-replace-live-read-args "query-replace-live"
+                  (prompt regexp-flag no-highlight switches &optional initial))
+
 (defun isearch-query-replace (&optional arg regexp-flag)
   "Start `query-replace' with string to replace from last search string.
 The ARG (prefix arg if interactive), if non-nil, means replace
@@ -2572,21 +2575,31 @@ type \\[help-command] at that time."
 			   (> (mark) (point))
 			 (< (mark) (point))))))
         (goto-char isearch-other-end))
-    (set query-replace-from-history-variable
-         (cons isearch-string-propertized
-               (symbol-value query-replace-from-history-variable)))
-    (perform-replace
-     isearch-string-propertized
-     (query-replace-read-to
-      isearch-string-propertized
-      (concat "Query replace"
-              (isearch--describe-regexp-mode (or delimited isearch-regexp-function) t)
-	      (if backward " backward" "")
-	      (if (use-region-p) " in region" ""))
-      isearch-regexp (or delimited isearch-regexp-function) backward)
-     t isearch-regexp (or delimited isearch-regexp-function) nil nil
-     (use-region-beginning) (use-region-end)
-     backward))
+    (if (and query-replace-live (not (minibufferp)))
+        (pcase-let ((`(,from ,to ,delimited ,backward ,settings)
+                     (query-replace-live-read-args
+                      "Query replace" isearch-regexp nil 'query
+                      (list isearch-string-propertized
+                            (or delimited isearch-regexp-function)
+                            backward))))
+          (query-replace--perform
+           from to t isearch-regexp delimited
+           (use-region-beginning) (use-region-end) backward nil settings))
+      (set query-replace-from-history-variable
+           (cons isearch-string-propertized
+                 (symbol-value query-replace-from-history-variable)))
+      (perform-replace
+       isearch-string-propertized
+       (query-replace-read-to
+        isearch-string-propertized
+        (concat "Query replace"
+                (isearch--describe-regexp-mode (or delimited isearch-regexp-function) t)
+                (if backward " backward" "")
+                (if (use-region-p) " in region" ""))
+        isearch-regexp (or delimited isearch-regexp-function) backward)
+       t isearch-regexp (or delimited isearch-regexp-function) nil nil
+       (use-region-beginning) (use-region-end)
+       backward)))
   (and isearch-recursive-edit (exit-recursive-edit)))
 
 (defun isearch-query-replace-regexp (&optional arg)

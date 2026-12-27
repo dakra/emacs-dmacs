@@ -629,6 +629,16 @@ branch `dmacs`.
   replacement for such a regexp, `\n` is a newline and `\t` a tab.  `M-s p`
   changes to Emacs syntax and back, and with `search-pcre` set to `nil`
   Emacs syntax is the default.
+- **Read both arguments of 'query-replace' in one prompt with a preview**:
+  `M-%`, `C-M-%`, `replace-string` and `replace-regexp` show what the
+  matches will look like while you type, and the similar commands of project
+  and Xref do this for the current buffer.  In the first four, `M-s` or `M-%`
+  and a letter change how to search and replace, for example `M-% r` for a
+  regexp or `M-% SPC` for the whole buffer, which is the default with
+  `query-replace-whole-buffer`.  `M-% m` puts a cursor at each match instead of
+  replacing.  The question for each match begins with its number, such as
+  `2/5`.  With `query-replace-live` set to `nil` there is a prompt for each
+  argument.
 - **Don't skip a match after 'u' in 'query-replace-regexp'**: when matches
   touch each other, as those of `a\|b` in "abab", `u` and `U` do not leave out
   a later match, and going back with `^` over a replaced match does not ask

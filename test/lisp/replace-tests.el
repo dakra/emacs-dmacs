@@ -766,15 +766,15 @@ bound to HIGHLIGHT-LOCUS."
            (if (match-string 2) "R" "L"))))
       (should (equal (buffer-string) after)))))
 
+(defvar replace-tests--show-preview 'replacement-only)
+
 (defun replace-tests--preview (text from to regexp-flag &optional case-fold
                                     start end)
   "Return the previews of replacing FROM with TO in a buffer holding TEXT.
 Each preview is a list (BEG END STRING).  START and END limit the
-previewed portion of the buffer.
-Unless the caller binds `query-replace-show-preview' to something else,
-the previews are those of `replacement-only'."
-  (let ((query-replace-show-preview
-         (or query-replace-show-preview 'replacement-only)))
+previewed portion of the buffer.  The previews are those that
+`replace-tests--show-preview' stands for."
+  (let ((query-replace-show-preview replace-tests--show-preview))
     (with-temp-buffer
       (insert text)
       (set-window-buffer (selected-window) (current-buffer))
@@ -835,13 +835,13 @@ the previews are those of `replacement-only'."
     (should-not (replace-preview--input nil "foo"))))
 
 (ert-deftest replace-tests-preview-both ()
-  (let ((query-replace-show-preview 'both)
+  (let ((replace-tests--show-preview 'both)
         (arrow (if (char-displayable-p ?→) "→" "->")))
     (should (equal (replace-tests--preview "foo\n" "foo" "bar" nil)
                    `((1 4 ,(concat "foo" arrow "bar")))))))
 
 (ert-deftest replace-tests-preview-function ()
-  (let ((query-replace-show-preview
+  (let ((replace-tests--show-preview
          (lambda (match replacement)
            (and (equal match "foo") (concat "<" replacement ">")))))
     (should (equal (replace-tests--preview "foo bar\n" "[a-z]+" "X" t)
