@@ -365,6 +365,23 @@ Only applies to the current buffer."
 
 ;;; On demand fontification.
 
+(defun jit-lock--chunk-end (start)
+  "Return the end of the chunk of text to fontify at START.
+The chunk has at most `jit-lock-chunk-size' characters, and ends
+where a later line starts in invisible text."
+  (save-excursion
+    (goto-char start)
+    (let ((limit (min (point-max) (+ start jit-lock-chunk-size))))
+      (while (progn
+               (unless (and (bolp) (> (point) start))
+                 (skip-chars-forward "^\n" limit)
+                 (when (< (point) limit) (forward-char)))
+               (and (< (point) limit)
+                    (not (invisible-p (point)))))
+        (goto-char (next-single-char-property-change
+                    (point) 'invisible nil limit)))
+      (point))))
+
 (defun jit-lock-function (start)
   "Fontify current buffer starting at position START.
 This function is added to `fontification-functions' when `jit-lock-mode'
@@ -374,11 +391,7 @@ is active."
                   (or (not (eq jit-lock-defer-time 0))
                       (input-pending-p))))
 	;; No deferral.
-	(let* ((cend (min (point-max) (+ start jit-lock-chunk-size)))
-	       (vend (next-single-property-change start 'invisible nil cend)))
-	  ;; Presumably if we're called it means `start' is
-	  ;; not at EOB (nor invisible) and hence (> vend start).
-	  (jit-lock-fontify-now start vend))
+	(jit-lock-fontify-now start (jit-lock--chunk-end start))
       ;; Record the buffer for later fontification.
       (unless (memq (current-buffer) jit-lock-defer-buffers)
 	(push (current-buffer) jit-lock-defer-buffers))
