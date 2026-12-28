@@ -4161,6 +4161,41 @@ init_from_display_pos (struct it *it, struct window *w, struct display_pos *pos)
 }
 
 
+/* Return true if the characters at BEFORE and AFTER, which are next to
+   each other on the display of window W, both have a box.  The box then
+   has a left edge at AFTER only if the window starts there.  */
+
+static bool
+box_continues_p (struct window *w, ptrdiff_t before, ptrdiff_t after)
+{
+  if (before < BEGV || after >= ZV)
+    return false;
+
+  ptrdiff_t ignore;
+  int before_id = face_at_buffer_position (w, before, &ignore, before + 1,
+					   false, -1, 0);
+  int after_id = face_at_buffer_position (w, after, &ignore, after + 1,
+					  false, -1, 0);
+  return (FACE_FROM_ID (XFRAME (w->frame), before_id)->box != FACE_NO_BOX
+	  && FACE_FROM_ID (XFRAME (w->frame), after_id)->box != FACE_NO_BOX);
+}
+
+/* Prepare IT, which starts at ROW below the window start, for a box
+   that continues from the row above.  */
+
+static void
+continue_box_from_row_above (struct it *it, struct glyph_row *row)
+{
+  if ((it->method == GET_FROM_BUFFER
+       || it->method == GET_FROM_STRETCH
+       || it->method == GET_FROM_IMAGE)
+      && it->start_of_box_run_p
+      /* IT is after ROW's start if that is in invisible text.  */
+      && box_continues_p (it->w, CHARPOS (row->start.pos) - 1,
+			  IT_CHARPOS (*it)))
+    it->start_of_box_run_p = false;
+}
+
 /* Initialize IT for stepping through current_buffer in window W
    starting at ROW->start.  */
 
@@ -4170,6 +4205,8 @@ init_to_row_start (struct it *it, struct window *w, struct glyph_row *row)
   init_from_display_pos (it, w, &row->start);
   it->start = row->start;
   it->continuation_lines_width = row->continuation_lines_width;
+  if (CHARPOS (row->start.pos) != marker_position (w->start))
+    continue_box_from_row_above (it, row);
   CHECK_IT (it);
 }
 
@@ -22243,6 +22280,12 @@ try_window_reusing_current_matrix (struct window *w)
   start = start_row->minpos;
   start_vpos = MATRIX_ROW_VPOS (start_row, w->current_matrix);
 
+  /* The first row in the window needs a left edge for a box that starts
+     above.  */
+  if (CHARPOS (new_start) > CHARPOS (start)
+      && box_continues_p (w, CHARPOS (new_start) - 1, CHARPOS (new_start)))
+    return false;
+
   if (CHARPOS (new_start) <= CHARPOS (start))
     {
       /* Don't use this method if the display starts with an ellipsis
@@ -22279,14 +22322,20 @@ try_window_reusing_current_matrix (struct window *w)
 	  /* If we have reached into the characters in the START row,
 	     that means the line boundaries have changed.  So we
 	     can't start copying with the row START.  Maybe it will
-	     work to start copying with the following row.  */
-	  while (IT_CHARPOS (it) > CHARPOS (start))
+	     work to start copying with the following row.
+	     Do not copy the old first row either: a row at the window
+	     start can look different, for example lack an ellipsis
+	     that follows its line prefix.  */
+	  while (IT_CHARPOS (it) > CHARPOS (start)
+		 || (CHARPOS (new_start) < CHARPOS (start)
+		     && start_row == MATRIX_FIRST_TEXT_ROW (w->current_matrix)))
 	    {
 	      /* Advance to the next row as the "start".  */
 	      start_row++;
 	      start = start_row->minpos;
 	      /* If there are no more rows to try, or just one, give up.  */
 	      if (start_row == MATRIX_MODE_LINE_ROW (w->current_matrix) - 1
+		  || !start_row->enabled_p
 		  || w->vscroll || MATRIX_ROW_PARTIALLY_VISIBLE_P (w, start_row)
 		  || CHARPOS (start) == ZV)
 		{
@@ -22489,6 +22538,11 @@ try_window_reusing_current_matrix (struct window *w)
 
       /* Start displaying at the start of first_row_to_display.  */
       init_to_row_start (&it, w, first_row_to_display);
+
+      /* Give up if that row starts with an ellipsis, because displaying
+	 a line prefix before it would lose the ellipsis.  */
+      if (it.ellipsis_p)
+	return false;
 
       nrows_scrolled = (MATRIX_ROW_VPOS (first_reusable_row, w->current_matrix)
 			- start_vpos);
