@@ -244,6 +244,11 @@ struct gl_frame
      of the render target.  */
   GLuint snapshot;
 
+  /* What gl_drv_keep_cell kept, in the top left corner, or 0, and the
+     size.  */
+  GLuint cell;
+  int cell_width, cell_height;
+
   /* Device pixels per pixel of the frame.  */
   int scale;
 
@@ -1680,7 +1685,7 @@ enum
   {
     /* The picture of gfx_video_take.  The members r, g, b, a are its left
        and top edge, width and height.  */
-    GL_QUAD_VIDEO = GFX_QUAD_TARGET + 1,
+    GL_QUAD_VIDEO = GFX_QUAD_TEXT + 1,
     /* The render target of a child frame.  */
     GL_QUAD_FRAME,
     /* A picture of a canvas, like that of a video.  */
@@ -1715,6 +1720,29 @@ gl_add_overlay (void *data, const struct gfx_quad *quad)
     }
   if (gl_overlay_count + 6 > GL_MAX_OVERLAY_VERTICES)
     return;
+  if (quad->kind == GFX_QUAD_CELL || quad->kind == GFX_QUAD_TEXT)
+    {
+      struct gl_overlay_vertex v = { .kind = quad->kind };
+      if (quad->kind == GFX_QUAD_CELL)
+	{
+	  v.color[0] = quad->r * g->scale;
+	  v.color[1] = quad->g * g->scale;
+	}
+      else
+	{
+	  v.color[0] = (lrintf (quad->r * 255) << 16
+			| lrintf (quad->g * 255) << 8 | lrintf (quad->b * 255));
+	  v.color[1] = g->comp.scene.background & 0xFFFFFF;
+	  v.color[2] = floorf (quad->a * g->scale);
+	}
+      for (int i = 0; i < 6; i++)
+	{
+	  v.x = quad->x[corners[i]] * g->scale;
+	  v.y = quad->y[corners[i]] * g->scale;
+	  gl_overlays[gl_overlay_count++] = v;
+	}
+      return;
+    }
   if (quad->kind == GL_QUAD_VIDEO || quad->kind == GL_QUAD_CANVAS)
     {
       for (int i = 0; i < 6; i++)
@@ -1807,7 +1835,12 @@ uniform highp ivec2 origin;\n\
 uniform mediump sampler2D snapshot;\n\
 uniform mediump sampler2D target;\n\
 uniform mediump sampler2D video;\n\
+uniform mediump sampler2D cell;\n\
 " GL_FRAGMENT_OUTPUTS "\
+mediump vec3 rgb (highp float color)\n\
+{\n\
+  return vec3 (ivec3 (color) >> ivec3 (16, 8, 0) & 255) / 255.0;\n\
+}\n\
 void main ()\n\
 {\n\
   highp ivec2 texel\n\
@@ -1817,14 +1850,26 @@ void main ()\n\
   else if (quad_kind == 1u)\n\
     result = quad_color.a * texelFetch (snapshot, texel, 0);\n\
   else if (quad_kind == 3u)\n\
+    result = texelFetch (cell, texel - ivec2 (quad_color.xy), 0);\n\
+  else if (quad_kind == 4u)\n\
+    {\n\
+      highp ivec2 row = ivec2 (texel.x, quad_color.z);\n\
+      mediump vec3 d = abs (texelFetch (target, texel, 0).rgb\n\
+			    - texelFetch (target, row, 0).rgb);\n\
+      result = vec4 (mix (rgb (quad_color.x), rgb (quad_color.y),\n\
+			  min (1.5 * max (d.r, max (d.g, d.b)), 1.0)),\n\
+		     1.0);\n\
+    }\n\
+  else if (quad_kind == 5u)\n\
     result = vec4 (texture (video, (vec2 (texel) + 0.5 - quad_color.xy)\n\
 				   * quad_color.zw).rgb, 1.0);\n\
-  else if (quad_kind == 5u)\n\
+  else if (quad_kind == 7u)\n\
     result = texture (video, (vec2 (texel) + 0.5 - quad_color.xy)\n\
 			     * quad_color.zw);\n\
   else\n\
     result = quad_color.a * texelFetch (target, texel, 0);\n\
-  cover = quad_kind >= 3u ? result.aaaa : quad_color.aaaa;\n\
+  cover = quad_kind >= 5u ? result.aaaa\n\
+    : quad_kind >= 3u ? vec4 (1.0) : quad_color.aaaa;\n\
 }\n";
 
 /* Only the compositor thread uses this program.  */
@@ -1856,6 +1901,7 @@ gl_prepare_overlays (void)
   glUniform1i (glGetUniformLocation (gl_overlay_program, "snapshot"), 0);
   glUniform1i (glGetUniformLocation (gl_overlay_program, "target"), 1);
   glUniform1i (glGetUniformLocation (gl_overlay_program, "video"), 2);
+  glUniform1i (glGetUniformLocation (gl_overlay_program, "cell"), 3);
 
   glGenVertexArrays (1, &gl_shader_vertex_array);
   glGenBuffers (1, &gl_shader_buffer);
@@ -2032,6 +2078,8 @@ gl_draw_overlays (struct gl_frame *g, int width, int height)
       glBindTexture (GL_TEXTURE_2D, l->snapshot);
       glActiveTexture (GL_TEXTURE1);
       glBindTexture (GL_TEXTURE_2D, l->texture);
+      glActiveTexture (GL_TEXTURE3);
+      glBindTexture (GL_TEXTURE_2D, l->cell);
       int start = l->overlay_start;
       if (l != g && (l->shaded || l->canvas_count > 0))
 	{
@@ -2078,6 +2126,8 @@ gl_draw_overlays (struct gl_frame *g, int width, int height)
     }
   /* A texture that the other context deletes stays as long as it is
      bound here.  */
+  glActiveTexture (GL_TEXTURE3);
+  glBindTexture (GL_TEXTURE_2D, 0);
   glActiveTexture (GL_TEXTURE1);
   glBindTexture (GL_TEXTURE_2D, 0);
   glActiveTexture (GL_TEXTURE0);
@@ -3500,6 +3550,7 @@ gl_free_frame (struct gl_frame *g)
       glDeleteFramebuffers (1, &g->fbo);
       glDeleteTextures (1, &g->texture);
       glDeleteTextures (1, &g->snapshot);
+      glDeleteTextures (1, &g->cell);
       glDeleteSync (g->drawn);
       glDeleteSync (g->copied);
     }
@@ -3701,6 +3752,31 @@ gl_drv_copy_region (struct frame *f, int x, int y, int width, int height,
   glBlitFramebuffer (0, 0, width, height,
 		     dst_x, dst_y, dst_x + width, dst_y + height,
 		     GL_COLOR_BUFFER_BIT, GL_NEAREST);
+}
+
+static bool
+gl_drv_keep_cell (struct frame *f, int x, int y, int width, int height)
+{
+  struct gl_frame *g = gl_frame (f);
+  x *= g->scale, y *= g->scale;
+  width *= g->scale, height *= g->scale;
+  if (!g->in_cycle || x < 0 || y < 0
+      || x + width > g->width || y + height > g->height)
+    return false;
+
+  gl_flush ();
+  if (g->cell_width < width || g->cell_height < height)
+    {
+      glDeleteTextures (1, &g->cell);
+      g->cell_width = max (width, g->cell_width);
+      g->cell_height = max (height, g->cell_height);
+      g->cell = gl_new_texture (GL_RGBA8, g->cell_width, g->cell_height);
+    }
+  glActiveTexture (GL_TEXTURE0 + GL_UNIT_UPLOAD);
+  glBindTexture (GL_TEXTURE_2D, g->cell);
+  glBindFramebuffer (GL_READ_FRAMEBUFFER, g->fbo);
+  glCopyTexSubImage2D (GL_TEXTURE_2D, 0, 0, 0, x, y, width, height);
+  return true;
 }
 
 static bool
@@ -4368,6 +4444,7 @@ static struct gfx_driver gl_driver =
   .now = gl_now,
   .focus_frame = gl_drv_focus_frame,
   .take_snapshot = gl_drv_take_snapshot,
+  .keep_cell = gl_drv_keep_cell,
   .wake = gl_comp_wake,
   .free_source_memory = gl_drv_free_source_memory,
   .set_shader = gl_drv_set_shader,

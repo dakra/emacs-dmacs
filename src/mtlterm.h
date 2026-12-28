@@ -119,6 +119,8 @@ typedef struct gfx_glyph MtlGlyphCacheEntry;
 
 /* The earlier content that a cross-fade shows, nil without one.  */
 @property (nonatomic, strong) id<MTLTexture>              snapshotTexture;
+/* What GFX_QUAD_CELL shows, in the top left corner.  */
+@property (nonatomic, strong) id<MTLTexture>              cellTexture;
 
 /* Translucency (alpha-background), refreshed at the start of each
    render cycle: the opacity, the GFX_BG_* kinds it applies to (bit
