@@ -2677,6 +2677,8 @@ results, see Info node `(elisp)Swapping Text'.  */)
   current_buffer->text->end_unchanged = current_buffer->text->gpt;
   other_buffer->text->beg_unchanged = other_buffer->text->gpt;
   other_buffer->text->end_unchanged = other_buffer->text->gpt;
+  bset_redisplay (current_buffer);
+  bset_redisplay (other_buffer);
   swap_buffer_overlays (current_buffer, other_buffer);
   {
     struct Lisp_Marker *m;
