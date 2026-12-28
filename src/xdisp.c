@@ -1164,6 +1164,7 @@ static bool update_menu_bar (struct frame *, bool, bool, struct window *);
 static bool try_window_reusing_current_matrix (struct window *);
 static int try_window_id (struct window *);
 static void maybe_produce_line_number (struct it *);
+static void check_base_line_number (struct window *);
 static bool should_produce_line_number (struct it *);
 static bool display_line (struct it *, int);
 static int display_mode_lines (struct window *);
@@ -17481,11 +17482,7 @@ reconsider_clip_changes (struct window *w)
 	       && BUF_BEGV (b) == BUF_BEG (b)
 	       && BUF_ZV (b) == BUF_Z (b)
 	       && !b->prevent_redisplay_optimizations_p)
-	{
-	  b->clip_changed = false;
-	  /* It can have been computed within the narrowing.  */
-	  w->base_line_number = 0;
-	}
+	b->clip_changed = false;
     }
 
   /* If display wasn't paused, and W is not a tool bar window, see if
@@ -17986,6 +17983,10 @@ redisplay_internal (void)
 		       && this_line_vpos > 0)
 		w->window_end_vpos = this_line_vpos - 1;
 	      w->window_end_valid = false;
+
+	      /* The mode line is not displayed, but BEG_UNCHANGED is about
+		 to be reset.  */
+	      check_base_line_number (w);
 
 	      /* Update hint: No need to try to scroll in update_window.  */
 	      w->desired_matrix->no_scrolling_p = true;
@@ -19634,14 +19635,6 @@ enum
    `scroll-conservatively' and the Emacs manual.  */
 #define SCROLL_LIMIT 100
 
-/* The freshness of the w->base_line_number cache is only ensured at every
-   redisplay cycle, so the cache can be used only if there's been
-   no relevant changes to the buffer since the last redisplay.  */
-#define BASE_LINE_NUMBER_VALID_P(w)                      \
-   (eassert (current_buffer == XBUFFER ((w)->contents)), \
-    !current_buffer->clip_changed                        \
-    && BEG_UNCHANGED >= (w)->base_line_pos)
-
 static int
 try_scrolling (Lisp_Object window, bool just_this_one_p,
 	       intmax_t arg_scroll_conservatively, intmax_t scroll_step,
@@ -19968,13 +19961,6 @@ try_scrolling (Lisp_Object window, bool just_this_one_p,
     }
   else
     {
-      /* Maybe forget recorded base line for line number display.  */
-      /* FIXME: Why do we need this?  `try_scrolling` can only be called from
-         `redisplay_window` which should have flushed this cache already when
-         needed.  */
-      if (!BASE_LINE_NUMBER_VALID_P (w))
-	w->base_line_number = 0;
-
       /* If cursor ends up on a partially visible line,
 	 treat that as being off the bottom of the screen.  */
       if (! cursor_row_fully_visible_p (w, extra_scroll_margin_lines <= 1,
@@ -21039,10 +21025,6 @@ redisplay_window (Lisp_Object window, bool just_this_one_p)
 	    }
 	}
     }
-
-  if (!BASE_LINE_NUMBER_VALID_P (w))
-    /* Forget any recorded base line for line number display.  */
-    w->base_line_number = 0;
 
  force_start:
 
@@ -25876,6 +25858,30 @@ find_row_edges (struct it *it, struct glyph_row *row,
     row->maxpos = it->current.pos;
 }
 
+/* Forget the base line of W if the number of lines above it can have
+   changed since they were counted.  */
+
+static void
+check_base_line_number (struct window *w)
+{
+  eassert (current_buffer == XBUFFER (w->contents));
+
+  /* Fbuffer_text_pixel_size shows another buffer in W for a while, and
+     then restores base_line_pos.  */
+  if (w->base_line_pos <= 0)
+    return;
+
+  if (w->base_line_begv == BEGV
+      && (CHARS_MODIFF <= w->base_line_modiff
+	  /* BEG_UNCHANGED tells about the changes since the last
+	     redisplay only.  */
+	  || (UNCHANGED_MODIFIED <= w->base_line_modiff
+	      && BEG_UNCHANGED >= w->base_line_pos)))
+    w->base_line_modiff = MODIFF;
+  else
+    w->base_line_number = 0;
+}
+
 /* Like display_count_lines, but capable of counting outside of the
    current narrowed region.  */
 static ptrdiff_t
@@ -25976,13 +25982,7 @@ maybe_produce_line_number (struct it *it)
       if (!last_line)
 	{
 	  /* If possible, reuse data cached by line-number-mode.  */
-	  /* NOTE: We use `base_line_number` without checking
-	     BASE_LINE_NUMBER_VALID_P because we assume that `redisplay_window`
-	     has already flushed this cache for us when needed.
-	     NOTE2: Checking BASE_LINE_NUMBER_VALID_P here would be
-	     overly pessimistic because it might say that the cache
-	     was invalid before entering `redisplay_window` yet the
-	     value has just been refreshed.  */
+	  check_base_line_number (it->w);
 	  if (it->w->base_line_number > 0
 	      && it->w->base_line_pos > 0
 	      && it->w->base_line_pos <= IT_CHARPOS (*it)
@@ -29605,11 +29605,6 @@ are the selected window and the WINDOW's buffer).  */)
   init_iterator (&it, w, -1, -1, NULL, face_id);
   dont_resize_frames++;
 
-  /* Make sure `base_line_number` is fresh in case we encounter a `%l`.  */
-  if (current_buffer == XBUFFER ((w)->contents)
-      && !BASE_LINE_NUMBER_VALID_P (w))
-    w->base_line_number = 0;
-
   if (no_props)
     {
       mode_line_target = MODE_LINE_NOPROP;
@@ -30073,8 +30068,9 @@ decode_mode_spec (struct window *w, register int c, int field_width,
 	    && BUF_ZV (b) - BUF_BEGV (b) > XFIXNUM (Vline_number_display_limit))
 	  goto no_value;
 
-	/* Callers of `display_mode_element` are in charge of flushing
-	   any stale `base_line_number` cache.  */
+	if (current_buffer == XBUFFER (w->contents))
+	  check_base_line_number (w);
+
 	if (current_buffer == XBUFFER ((w)->contents)
 	    && w->base_line_number > 0
 	    && w->base_line_pos > 0
@@ -30107,7 +30103,8 @@ decode_mode_spec (struct window *w, register int c, int field_width,
 	else if (startpos == BUF_BEGV (b))
 	  {
 	    w->base_line_number = topline;
-	    w->base_line_pos = BUF_BEGV (b);
+	    w->base_line_pos = w->base_line_begv = BUF_BEGV (b);
+	    w->base_line_modiff = BUF_MODIFF (b);
 	  }
 	else if (nlines < height + 25 || nlines > height * 3 + 50
 		 || linepos == BUF_BEGV (b))
@@ -30141,14 +30138,10 @@ decode_mode_spec (struct window *w, register int c, int field_width,
 		goto no_value;
 	      }
 
-	    /* NOTE: if `clip_changed` is set or if `BEG_UNCHANGED` is
-               before `position`, this new cached value may get flushed
-               soon needlessly, because we can't reset `BEG_UNCHANGED` or
-               `clip_changed` from here (since they reflect the changes
-               since the last redisplay so they can only be reset from
-               `mark_window_display_accurate_1`).  :-(  */
 	    w->base_line_number = topline - nlines;
 	    w->base_line_pos = BYTE_TO_CHAR (position);
+	    w->base_line_begv = BUF_BEGV (b);
+	    w->base_line_modiff = BUF_MODIFF (b);
 	  }
 
 	/* Now count lines from the start pos to point.  */
