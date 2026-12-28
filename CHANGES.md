@@ -778,6 +778,9 @@ branch `dmacs`.
 
 ## Text terminals
 
+- **Show wide margins at their place on text terminals**:
+  in a text terminal, a display margin that is wider than half the window is
+  not cut off, and the cursor is on the text beside it.
 - **Give the drag events of xt-mouse an event kind**:
   in a text terminal, a mouse drag that starts on a mode line or a
   window border runs the binding for that place, not the one for the
