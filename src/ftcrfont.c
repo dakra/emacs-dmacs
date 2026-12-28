@@ -58,6 +58,17 @@ enum metrics_status
 #define METRICS_SET_STATUS(metrics, status) \
   ((metrics)->ascent = 0, (metrics)->descent = (status))
 
+/* The number of entries in the glyph code cache of a font.  */
+#define GLYPH_CODE_CACHE_SIZE	256
+
+struct ftcrfont_glyph_code
+{
+  /* The character, or -1 if this entry is unused.  */
+  int c;
+  /* Its glyph code, or FONT_INVALID_CODE.  */
+  unsigned code;
+};
+
 static int
 ftcrfont_glyph_extents (struct font *font,
                         unsigned glyph,
@@ -228,6 +239,10 @@ ftcrfont_open (struct frame *f, Lisp_Object entity, int pixel_size)
 
   ftcrfont_info->metrics = NULL;
   ftcrfont_info->metrics_nrows = 0;
+  ftcrfont_info->glyph_codes
+    = xmalloc (GLYPH_CODE_CACHE_SIZE * sizeof *ftcrfont_info->glyph_codes);
+  for (int i = 0; i < GLYPH_CODE_CACHE_SIZE; i++)
+    ftcrfont_info->glyph_codes[i].c = -1;
 
   block_input ();
   cairo_glyph_t stack_glyph;
@@ -353,6 +368,8 @@ ftcrfont_close (struct font *font)
 	xfree (ftcrfont_info->metrics);
       ftcrfont_info->metrics = NULL;
     }
+  xfree (ftcrfont_info->glyph_codes);
+  ftcrfont_info->glyph_codes = NULL;
   if (ftcrfont_info->cr_scaled_font)
     {
       cairo_scaled_font_destroy (ftcrfont_info->cr_scaled_font);
@@ -385,6 +402,11 @@ static unsigned
 ftcrfont_encode_char (struct font *font, int c)
 {
   struct font_info *ftcrfont_info = (struct font_info *) font;
+  struct ftcrfont_glyph_code *cache
+    = &ftcrfont_info->glyph_codes[c % GLYPH_CODE_CACHE_SIZE];
+  if (cache->c == c)
+    return cache->code;
+
   unsigned code = FONT_INVALID_CODE;
   unsigned char utf8[MAX_MULTIBYTE_LENGTH];
   int utf8len = CHAR_STRING (c, utf8);
@@ -404,6 +426,8 @@ ftcrfont_encode_char (struct font *font, int c)
 	code = stack_glyph.index;
     }
 
+  cache->c = c;
+  cache->code = code;
   return code;
 }
 
