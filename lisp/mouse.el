@@ -1843,6 +1843,17 @@ because such events do not contain buffer positions."
                  (get-char-property pt property w))))
     (get-char-property pos property)))
 
+(defun mouse--beside-text-area-p (pos)
+  "Return non-nil if mouse position POS is beside the text area of a window.
+This is where a window is blank because of `text-area-width'."
+  (let ((window (posn-window pos))
+        (x (car (posn-x-y pos))))
+    (and x
+         (window-live-p window)
+         (null (posn-area pos))
+         (not (equal (window-text-area-padding window) '(0 . 0)))
+         (not (<= 0 x (1- (window-body-width window t)))))))
+
 (defun mouse-on-link-p (pos)
   "Return non-nil if POS is on a link in the current buffer.
 POS must specify a buffer position in the current buffer, as a list
@@ -1884,6 +1895,7 @@ at the same position."
 	  (and (or (not (consp pos))
 		   mouse-1-click-in-non-selected-windows
 		   (eq (selected-window) (posn-window pos)))
+	       (not (and (consp pos) (mouse--beside-text-area-p pos)))
 	       (or (mouse-posn-property pos 'follow-link)
                    (when area
                      (key-binding (vector area 'follow-link) nil t pos))

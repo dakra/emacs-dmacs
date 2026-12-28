@@ -3886,7 +3886,9 @@ ABSOLUTE is non-nil, PIXELWISE is implicitly non-nil too."
 		   (window-scroll-bar-width window)
 		 0)
 	       (nth 0 (window-fringes window))
-	       (* (or (nth 0 (window-margins window)) 0) char-width))))
+	       (* (+ (or (nth 0 (window-margins window)) 0)
+		     (car (window-text-area-padding window)))
+		  char-width))))
 	 (top (if pixelwise
 		  (+ (window-pixel-top window) border-width)
 		(+ (window-top-line window)
@@ -7544,7 +7546,10 @@ hold:
 	       ;; sense nowadays.  This can be done more intuitively by
 	       ;; setting up `split-width-threshold' appropriately.
 	       (numberp split-width-threshold)
-	       (>= (window-width window)
+	       (>= (+ (window-width window)
+		      ;; The width that `text-area-width' leaves unused.
+		      (car (window-text-area-padding window))
+		      (cdr (window-text-area-padding window)))
 		   (max split-width-threshold
 			(* 2 (max window-min-width 2)))))
 	;; A window can be split vertically when its height is not
@@ -10177,7 +10182,12 @@ for `fit-frame-to-buffer'."
            (text-width (frame-text-width frame))
            (text-height (frame-text-height frame))
            ;; WINDOW's body size.
-           (body-width (window-body-width window t))
+           (body-width (+ (window-body-width window t)
+                          ;; The blank columns beside the text are not
+                          ;; needed.
+                          (* char-width
+                             (+ (car (window-text-area-padding window))
+                                (cdr (window-text-area-padding window))))))
            (body-height (window-body-height window t))
            ;; The difference between FRAME's outer size and WINDOW's
            ;; body size.
@@ -10487,7 +10497,10 @@ accessible position."
 			       (* (window-body-height window pixelwise)
 				  (if pixelwise 1 char-height))))
                          (- (* total-width (if pixelwise 1 char-width))
-                            (window-body-width window t)))))
+                            (window-body-width window t)
+                            (* (+ (car (window-text-area-padding window))
+                                  (cdr (window-text-area-padding window)))
+                               char-width)))))
 	  (unless pixelwise
 	    (setq width (/ (+ width char-width -1) char-width)))
           (setq width (max min-width (min max-width width)))

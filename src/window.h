@@ -375,12 +375,26 @@ struct window
     int left_fringe_width;
     int right_fringe_width;
 
-    /* Requested width of left and right marginal areas in columns.  A
-       value of 0 means no margin.  The actual values are recorded in
-       the window's glyph matrix, in the left_margin_glyphs and
-       right_margin_glyphs members.  */
+    /* Requested width of left and right marginal areas in columns,
+       including the padding below.  A value of 0 means no margin.  The
+       actual values are recorded in the window's glyph matrix, in the
+       left_margin_glyphs and right_margin_glyphs members.  */
     int left_margin_cols;
     int right_margin_cols;
+
+    /* The part of left_margin_cols and right_margin_cols that is blank
+       and gives the text area the width text_area_width.  It is at the
+       outer edge of the marginal area.  */
+    int left_padding_cols;
+    int right_padding_cols;
+
+    /* Width in pixels that the text area gets if the window is wide
+       enough, or 0 if it takes all the space there is.  */
+    int text_area_width;
+
+    /* Pixel width of the line numbers from the window start on.  This is
+       up to date only if text_area_width is not 0.  */
+    int lnum_pixel_width;
 
     /* Pixel width of scroll bars.
        A value of -1 means use frame values.  */
@@ -406,6 +420,9 @@ struct window
     /* Glyph matrix row of the last glyph in the current matrix
        of W.  Only valid if window_end_valid is true.  */
     int window_end_vpos;
+
+    /* True if the padding is split evenly between both sides.  */
+    bool_bf text_area_centered : 1;
 
     /* True if this window is a minibuffer window.  */
     bool_bf mini : 1;
@@ -880,6 +897,13 @@ wset_next_buffers (struct window *w, Lisp_Object val)
   (WINDOW_LEFT_MARGIN_WIDTH (W)			\
    + WINDOW_RIGHT_MARGIN_WIDTH (W))
 
+/* Widths of the blank parts of the marginal areas in pixels.  */
+#define WINDOW_LEFT_PADDING_WIDTH(W)			\
+  ((W)->left_padding_cols * WINDOW_FRAME_COLUMN_WIDTH (W))
+
+#define WINDOW_RIGHT_PADDING_WIDTH(W)			\
+  ((W)->right_padding_cols * WINDOW_FRAME_COLUMN_WIDTH (W))
+
 /* Pixel-widths of fringes.  */
 #define WINDOW_LEFT_FRINGE_WIDTH(W)			\
   (W->left_fringe_width >= 0				\
@@ -1158,6 +1182,10 @@ extern void shrink_mini_window (struct window *, int);
 extern int window_relative_x_coord (struct window *, enum window_part, int);
 
 void run_window_change_functions (void);
+
+extern int text_area_columns (struct buffer *);
+extern void adjust_text_area_padding (struct window *);
+extern bool update_text_areas (struct window *);
 
 /* Make WINDOW display BUFFER.  RUN_HOOKS_P means it's allowed
    to run hooks.  See make_frame for a case where it's not allowed.  */

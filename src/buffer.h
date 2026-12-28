@@ -531,6 +531,14 @@ struct buffer
   Lisp_Object left_margin_cols_;
   Lisp_Object right_margin_cols_;
 
+  /* The number of columns that the text area of windows displaying this
+     buffer gets at most.  t stands for the value of fill_column_, nil
+     for no limit.  */
+  Lisp_Object text_area_width_;
+
+  /* Non-nil means center a text area that text_area_width_ limits.  */
+  Lisp_Object text_area_center_;
+
   /* Widths of left and right fringe areas for windows displaying
      this buffer.  */
   Lisp_Object left_fringe_width_;
