@@ -75,6 +75,9 @@ static const float TRAIL_LIFETIME = 0.40f;
 /* How many seconds a particle or ring is visible.  */
 static const float PARTICLE_LIFETIME = 0.6f;
 
+/* How many seconds the cursor of GFX_CURSOR_SMOOTH takes to its cell.  */
+static const double SLIDE_DURATION = 0.08;
+
 /* The corners of a cell, clockwise from the top left one.  */
 static const float corner_x[4] = { 0, 1, 1, 0 };
 static const float corner_y[4] = { 0, 0, 1, 1 };
@@ -139,6 +142,20 @@ gfx_start_smear (struct gfx_animator *a, float x, float y,
 	a->smear_tau[i] = tau * (0.5f + 0.5f * -cosine);
     }
   a->smearing = !snap;
+}
+
+/* Set *X, *Y, *WIDTH and *HEIGHT to the place of the cursor at the time
+   NOW.  It slides fast at first.  */
+static void
+gfx_slide_place (const struct gfx_animator *a, double now, float *x, float *y,
+		 float *width, float *height)
+{
+  float left = 1 - min ((now - a->slide_start) / SLIDE_DURATION, 1);
+  left *= left * left;
+  *x = a->x + (a->slide_x - a->x) * left;
+  *y = a->y + (a->slide_y - a->y) * left;
+  *width = a->width + (a->slide_width - a->width) * left;
+  *height = a->height + (a->slide_height - a->height) * left;
 }
 
 /* Start the rings or particles of the current mode around the cell of C.
@@ -221,7 +238,8 @@ gfx_place_cursor (struct gfx_animator *a, const struct gfx_cursor *c,
 
   float dx = x - a->x, dy = y - a->y;
   if (!a->suppress
-      && (fabsf (dx) > c->width * 1.5f || fabsf (dy) > c->height * 1.5f)
+      && (fabsf (dx) > c->cell_width * 1.5f
+	  || fabsf (dy) > c->cell_height * 1.5f)
       && (mode == GFX_CURSOR_PIXIEDUST || mode == GFX_CURSOR_SONICBOOM
 	  || mode == GFX_CURSOR_RIPPLE))
     gfx_start_particles (a, c);
@@ -336,6 +354,18 @@ gfx_step_animator (struct gfx_animator *a, float dt, double now)
 		&& now < a->shader_start + gfx_settings.shader_duration);
   active |= a->shading;
 
+  if (a->slide_start > 0)
+    {
+      float x, y, width, height;
+      gfx_slide_place (a, now, &x, &y, &width, &height);
+      /* The rest of the way would not be visible, but delay new text.  */
+      if (fabsf (x - a->x) < 0.5f && fabsf (y - a->y) < 0.5f
+	  && fabsf (width - a->width) < 0.5f
+	  && fabsf (height - a->height) < 0.5f)
+	a->slide_start = 0;
+      active |= a->slide_start > 0;
+    }
+
   return active;
 }
 
@@ -357,9 +387,50 @@ gfx_overlay_cursor_p (void)
     }
 }
 
+/* Note what W shows, and return whether point has moved or text was edited
+   in it since the last time, but the text was not scrolled.  */
+static bool
+gfx_point_moved_p (struct gfx_comp *c, struct window *w)
+{
+  /* A mouse highlight, for example, draws the cursor again between a
+     command and the redisplay after it.  */
+  if (!redisplaying_p)
+    return false;
+  struct buffer *b = XBUFFER (w->contents);
+  struct gfx_cursor_view old = c->view, new = {
+    .window = w->sequence_number,
+    .left = WINDOW_LEFT_EDGE_X (w),
+    .top = WINDOW_TOP_EDGE_Y (w),
+    .buffer = b,
+    .start = marker_position (w->start),
+    .hscroll = w->hscroll,
+    .vscroll = w->vscroll,
+    .point = (w == XWINDOW (selected_window)
+	      ? BUF_PT (b) : marker_position (w->pointm)),
+    .chars_modiff = BUF_CHARS_MODIFF (b),
+  };
+  c->view = new;
+  return (new.window == old.window && new.left == old.left
+	  && new.top == old.top && new.buffer == old.buffer
+	  && new.start == old.start && new.hscroll == old.hscroll
+	  && new.vscroll == old.vscroll
+	  && (new.point != old.point
+	      || new.chars_modiff != old.chars_modiff));
+}
+
+/* Return whether NEW is on the line of OLD or on one next to it.  */
+static bool
+gfx_near_p (const struct gfx_cursor *old, const struct gfx_cursor *new)
+{
+  int low = min (old->cell_height, new->cell_height);
+  int high = max (old->cell_height, new->cell_height);
+  /* An image can be much higher than the text.  */
+  return high <= 2 * low && 2 * eabs (new->y - old->y) <= 3 * high;
+}
+
 bool
 gfx_note_cursor (struct frame *f, int x, int y, int width, int height,
-		 unsigned long color)
+		 int cell_width, int cell_height, unsigned long color)
 {
   struct gfx_comp *comp = gfx_frame_comp (f);
   if (!comp || !gfx_settings.animations)
@@ -390,6 +461,7 @@ gfx_note_cursor (struct frame *f, int x, int y, int width, int height,
       /* The top byte marks the color as set, so that black (0) is not
 	 taken for no color.  */
       new.color = color | 0xFF000000;
+      bool moved = gfx_point_moved_p (comp, w);
       if (x != new.x || y != new.y
 	  || width != new.width || height != new.height)
 	{
@@ -397,9 +469,16 @@ gfx_note_cursor (struct frame *f, int x, int y, int width, int height,
 	  new.y = y;
 	  new.width = width;
 	  new.height = height;
+	  new.cell_width = cell_width;
+	  new.cell_height = cell_height;
 	  new.style = style;
 	  new.suppress = gfx_settings.suppress_effects;
 	  new.serial++;
+	  if (!(gfx_settings.cursor_mode == GFX_CURSOR_SMOOTH
+		&& moved && !new.suppress && style != 1
+		&& gfx_near_p (old, &new)
+		&& gfx_drv->keep_cell (f, x, y, width, height)))
+	    new.jump = new.serial;
 	  gfx_end_cursor_fade (f);
 	}
     }
@@ -576,15 +655,18 @@ gfx_end_cursor_fade (struct frame *f)
 }
 
 void
-gfx_end_cursor_fade_in (struct frame *f, int x, int y, int width, int height)
+gfx_note_text_change (struct frame *f, int x, int y, int width, int height)
 {
   struct gfx_comp *c = gfx_frame_comp (f);
-  if (!c || !c->next.fade_cursor)
+  if (!c)
     return;
-  const struct gfx_cursor *cursor = &c->next.cursor;
+  struct gfx_cursor *cursor = &c->next.cursor;
   if (x < cursor->x + cursor->width && cursor->x < x + width
       && y < cursor->y + cursor->height && cursor->y < y + height)
-    c->next.fade_duration = 0;
+    {
+      gfx_end_cursor_fade (f);
+      cursor->jump = cursor->serial;
+    }
 }
 
 /* Return the opacity of the snapshot of S at the time NOW, or 0 if there is
@@ -698,10 +780,21 @@ gfx_comp_step (struct gfx_comp *c, double now)
       a->color = cursor->color;
       if (c->cursor_serial != cursor->serial)
 	{
+	  /* Has the cursor jumped since the last present?  */
+	  bool slide = (!a->absent
+			&& (int) (cursor->jump - c->cursor_serial) <= 0);
 	  c->cursor_serial = cursor->serial;
 	  a->suppress = cursor->suppress;
+	  gfx_slide_place (a, now, &a->slide_x, &a->slide_y,
+			   &a->slide_width, &a->slide_height);
+	  /* The first present shows it on its way.  */
+	  double interval = c->scene.interval > 0 ? c->scene.interval : 1.0 / 60;
+	  a->slide_start = slide ? now - interval : 0;
 	  gfx_place_cursor (a, cursor, now);
 	}
+      else if (cursor->jump == cursor->serial)
+	a->slide_start = 0;
+      a->absent = cursor->absent;
       /* Effects that start with this present show their first step.  */
       c->effects = gfx_step_animator (a, (c->effects
 					  ? min (now - c->stepped, 0.1) : 0),
@@ -917,6 +1010,44 @@ gfx_paint_smear (struct gfx_painter *p, struct gfx_animator *a)
   gfx_paint_rect (p, GFX_QUAD_TARGET, a->x, a->y, a->width, a->height, 0, 1);
 }
 
+/* Paint the cursor of the shape STYLE on its way to its cell at the time
+   NOW.  Redisplay drew it in the cell, where it shows as far as it has
+   arrived.  */
+static void
+gfx_paint_slide (struct gfx_painter *p, const struct gfx_animator *a,
+		 int style, double now)
+{
+  float cell_x0 = a->x, cell_x1 = cell_x0 + a->width;
+  float cell_y0 = a->y, cell_y1 = cell_y0 + a->height;
+  struct gfx_quad cell = {
+    .kind = GFX_QUAD_CELL, .r = cell_x0, .g = cell_y0, .a = 1,
+    .x = { cell_x0, cell_x1, cell_x1, cell_x0 },
+    .y = { cell_y0, cell_y0, cell_y1, cell_y1 },
+  };
+  p->draw (p->data, &cell);
+
+  float x0, y0, width, height;
+  gfx_slide_place (a, now, &x0, &y0, &width, &height);
+  float x1 = x0 + width, y1 = y0 + height;
+  float in_x0 = max (x0, min (x1, cell_x0)), in_x1 = max (x0, min (x1, cell_x1));
+  float in_y0 = max (y0, min (y1, cell_y0)), in_y1 = max (y0, min (y1, cell_y1));
+
+  /* What is above and below the cell, and what is beside it.  The rows of
+     pixels next to the cell have the background of the other lines.  */
+  bool box = style == 0;
+  enum gfx_quad_kind kind = box ? GFX_QUAD_TEXT : GFX_QUAD_COLOR;
+  gfx_paint_rect (p, kind, x0, y0, width, in_y0 - y0, a->color,
+		  box ? cell_y0 - 0.5f : 1);
+  gfx_paint_rect (p, kind, x0, in_y1, width, y1 - in_y1, a->color,
+		  box ? cell_y1 : 1);
+  gfx_paint_rect (p, kind, x0, in_y0, in_x0 - x0, in_y1 - in_y0, a->color,
+		  box ? cell_y0 : 1);
+  gfx_paint_rect (p, kind, in_x1, in_y0, x1 - in_x1, in_y1 - in_y0, a->color,
+		  box ? cell_y0 : 1);
+  gfx_paint_rect (p, GFX_QUAD_TARGET, in_x0, in_y0, in_x1 - in_x0,
+		  in_y1 - in_y0, 0, 1);
+}
+
 static void
 gfx_paint_cursor (struct gfx_painter *p, struct gfx_animator *a)
 {
@@ -969,6 +1100,11 @@ gfx_comp_draw (struct gfx_comp *c, double now,
 {
   struct gfx_scene *s = &c->scene;
   struct gfx_painter painter = { draw, data }, *p = &painter;
+
+  /* The rest goes on top, as it does on a cursor at rest.  */
+  if (gfx_settings.animations && c->animator.slide_start > 0
+      && !c->animator.hidden)
+    gfx_paint_slide (p, &c->animator, s->cursor.style, now);
 
   float old = gfx_fade_opacity (s, now);
   c->fading = old > 0;

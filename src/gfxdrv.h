@@ -213,6 +213,9 @@ struct gfx_driver
   /* Keep a copy of the current target content for GFX_QUAD_SNAPSHOT.
      Returns false when it cannot, as during a render cycle.  */
   bool (*take_snapshot) (struct frame *f);
+  /* Keep a copy of the target in the given rect for GFX_QUAD_CELL.
+     Returns false when it cannot, as outside of a render cycle.  */
+  bool (*keep_cell) (struct frame *f, int x, int y, int w, int h);
   /* Take SOURCE, in the shading language of the driver, as the shader of
      GFX_CURSOR_SHADER, or have none if it is NULL.  Return NULL, or a
      message for the user in a string to xfree if SOURCE does not work.  */

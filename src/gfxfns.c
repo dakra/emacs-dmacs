@@ -45,7 +45,7 @@ gfx_garbage_frames (void)
 
 DEFUN ("gpu-cursor-mode", Fgpu_cursor_mode, Sgpu_cursor_mode, 1, 1, 0,
        doc: /* Set how the cursor looks and moves to MODE.
-MODE is an integer 0-9:
+MODE is an integer 0-10:
   0 = block (static filled rectangle)
   1 = spring (critically-damped spring)
   2 = torpedo (trail of past positions)
@@ -55,12 +55,13 @@ MODE is an integer 0-9:
   6 = hollow (outline box)
   7 = beam (thin vertical bar)
   8 = smear (stretches from the old cell to the new one)
-  9 = shader (the shader of `gpu-cursor-shader' draws the effect)  */)
+  9 = shader (the shader of `gpu-cursor-shader' draws the effect)
+  10 = smooth (slides to a place on the same line or an adjacent one)  */)
   (Lisp_Object mode)
 {
   CHECK_FIXNAT (mode);
-  if (XFIXNAT (mode) > GFX_CURSOR_SHADER)
-    error ("gpu-cursor-mode: mode must be 0-9");
+  if (XFIXNAT (mode) > GFX_CURSOR_SMOOTH)
+    error ("gpu-cursor-mode: mode must be 0-10");
   if (XFIXNAT (mode) == gfx_settings.cursor_mode)
     return mode;
 
@@ -160,8 +161,8 @@ DEFUN ("gpu-cursor-suppress-effects", Fgpu_cursor_suppress_effects,
        Sgpu_cursor_suppress_effects, 1, 1, 0,
        doc: /* Suppress motion cursor effects for the next redisplay when SUPPRESS.
 When SUPPRESS is non-nil, the next cursor placement does not trigger the
-burst effects (sonicboom, ripple, pixiedust), the torpedo trail and the
-smear.  Set from `pre-command-hook', this lets the cursor move without
+burst effects (sonicboom, ripple, pixiedust), the torpedo trail, the
+smear, the shader and the slide of `smooth'.  Set from `pre-command-hook', this lets the cursor move without
 them while typing.  */)
   (Lisp_Object suppress)
 {
