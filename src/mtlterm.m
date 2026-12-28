@@ -172,6 +172,22 @@ fragment float4 blit_fragment(BlitOut in [[stage_in]],
   return tex.sample(smp, in.texCoord);
 }
 
+// The text that is there, over the color of the cursor and in the
+// background color of the frame.  Text is what differs from the row of
+// pixels at the texture coordinate `row'.
+struct TextColors {
+  float4 cursor, back;
+  float row;
+};
+fragment float4 text_fragment(BlitOut in [[stage_in]],
+                              texture2d<float> tex [[texture(0)]],
+                              sampler smp          [[sampler(0)]],
+                              constant TextColors &c [[buffer(0)]]) {
+  float3 d = abs(tex.sample(smp, in.texCoord).rgb
+                 - tex.sample(smp, float2(in.texCoord.x, c.row)).rgb);
+  return mix(c.cursor, c.back, min(1.5 * max3(d.r, d.g, d.b), 1.0));
+}
+
 // The background image, over the background color of the frame
 fragment float4 background_fragment(BlitOut in [[stage_in]],
                                     texture2d<float> img  [[texture(0)]],
@@ -340,6 +356,7 @@ static void mtl_comp_register (MtlFrameData *fd);
 static id<MTLRenderPipelineState> g_image_pipeline    = nil;
 static id<MTLRenderPipelineState> g_canvas_pipeline   = nil;
 static id<MTLRenderPipelineState> g_snapshot_pipeline = nil;
+static id<MTLRenderPipelineState> g_text_pipeline = nil;
 
 /* The background image, or nil.  Guarded by the compositor lock.  */
 static id<MTLTexture>             g_background_image = nil;
@@ -625,6 +642,10 @@ mtl_global_setup (void)
 
     g_blit_pipeline = [g_device newRenderPipelineStateWithDescriptor:pd error:&err];
     if (!g_blit_pipeline) NSLog(@"emacs-mtl: blit pipeline error: %@", err);
+
+    pd.fragmentFunction = [g_library newFunctionWithName:@"text_fragment"];
+    g_text_pipeline = [g_device newRenderPipelineStateWithDescriptor:pd error:&err];
+    if (!g_text_pipeline) NSLog(@"emacs-mtl: text pipeline error: %@", err);
 
     /* The background image goes below what is there.  */
     pd.fragmentFunction = [g_library newFunctionWithName:@"background_fragment"];
@@ -1334,6 +1355,7 @@ mtl_video_orientation (AVAssetTrack *track)
 - (void)openRenderEncoderClear:(BOOL)clear;
 - (void)scrollRunFrom:(int)fromY to:(int)toY x:(int)x width:(int)w height:(int)h;
 - (void)shiftGlyphsX:(int)x y:(int)y width:(int)w height:(int)h by:(int)shift;
+- (BOOL)keepCellX:(int)x y:(int)y width:(int)w height:(int)h;
 - (void)drawFringeBits:(unsigned short *)bits dh:(int)dh bw:(int)bw
                     wd:(int)wd h:(int)h
                    atX:(int)x y:(int)y color:(unsigned long)color;
@@ -1349,7 +1371,8 @@ struct mtl_overlays
 {
   id<MTLRenderCommandEncoder> enc;
   NSSize size;                  /* of the layer, in logical pixels */
-  id<MTLTexture> target, snapshot;
+  id<MTLTexture> target, snapshot, cell;
+  unsigned long background;     /* of the frame */
   /* Quads of a single color that were not encoded yet.  Metal takes up
      to 4 KB of vertices this way.  */
   MtlRectVertex vertices[28 * 6];
@@ -1409,18 +1432,33 @@ mtl_draw_overlay (void *data, const struct gfx_quad *q)
     }
   else
     {
+      bool cell = q->kind == GFX_QUAD_CELL;
+      id<MTLTexture> texture = cell ? o->cell : o->target;
+      /* The texture has the resolution of the target.  */
+      float tw = w * texture.width / o->target.width;
+      float th = h * texture.height / o->target.height;
       struct { float x, y, u, v; } vertices[6];
       for (int i = 0; i < 6; i++)
         {
-          float u = q->x[corners[i]] / w, v = q->y[corners[i]] / h;
-          vertices[i].x = u * 2 - 1;
-          vertices[i].y = 1 - v * 2;
-          vertices[i].u = u;
-          vertices[i].v = v;
+          float x = q->x[corners[i]], y = q->y[corners[i]];
+          vertices[i].x = x / w * 2 - 1;
+          vertices[i].y = 1 - y / h * 2;
+          vertices[i].u = (cell ? x - q->r : x) / tw;
+          vertices[i].v = (cell ? y - q->g : y) / th;
         }
-      [o->enc setRenderPipelineState:g_blit_pipeline];
+      [o->enc setRenderPipelineState:(q->kind == GFX_QUAD_TEXT
+                                      ? g_text_pipeline : g_blit_pipeline)];
+      if (q->kind == GFX_QUAD_TEXT)
+        {
+          float colors[12] = { q->r, q->g, q->b, 1, 0, 0, 0, 1 };
+          unpack_color (o->background, &colors[4], &colors[5], &colors[6]);
+          /* The middle of the row of texels.  */
+          colors[8] = ((floorf (q->a / h * texture.height) + 0.5f)
+                       / texture.height);
+          [o->enc setFragmentBytes:colors length:sizeof colors atIndex:0];
+        }
       [o->enc setVertexBytes:vertices length:sizeof vertices atIndex:0];
-      [o->enc setFragmentTexture:o->target atIndex:0];
+      [o->enc setFragmentTexture:texture atIndex:0];
     }
   [o->enc setFragmentSamplerState:g_nearest_sampler atIndex:0];
   [o->enc drawPrimitives:MTLPrimitiveTypeTriangle
@@ -1560,7 +1598,7 @@ mtl_draw_canvases (struct gfx_comp *c, id<MTLRenderCommandEncoder> enc,
      player.  */
 
   /* The textures that go with comp.scene, retained.  */
-  id<MTLTexture> sceneTexture, sceneSnapshot;
+  id<MTLTexture> sceneTexture, sceneSnapshot, sceneCell;
   BOOL dead;                    /* the frame was deleted */
 
   /* Serial and time of the last present queued, and the serial of the
@@ -1581,9 +1619,11 @@ mtl_draw_canvases (struct gfx_comp *c, id<MTLRenderCommandEncoder> enc,
   self.staticTexture = nil;
   self.scratchTexture = nil;
   self.snapshotTexture = nil;
+  self.cellTexture = nil;
   self.videoPlayer = nil;
   [sceneTexture release];
   [sceneSnapshot release];
+  [sceneCell release];
   [super dealloc];
 }
 
@@ -1740,6 +1780,54 @@ mtl_draw_canvases (struct gfx_comp *c, id<MTLRenderCommandEncoder> enc,
     [self openRenderEncoderClear:NO];
   else
     [self commitAndPublish:NO];
+}
+
+/* Copy the rect, in logical pixels, to the top left corner of
+   cellTexture.  */
+- (BOOL)keepCellX:(int)x y:(int)y width:(int)w height:(int)h
+{
+  if (!self.encoder)
+    return NO;
+
+  id<MTLTexture> target = self.staticTexture;
+  CGSize dsz = self.metalLayer.drawableSize;
+  NSSize lsz = self.metalLayer.frame.size;
+  double scx = lsz.width  > 0 ? dsz.width  / lsz.width  : 1.0;
+  double scy = lsz.height > 0 ? dsz.height / lsz.height : 1.0;
+  long x0 = lround (x * scx), x1 = lround ((x + w) * scx);
+  long y0 = lround (y * scy), y1 = lround ((y + h) * scy);
+  if (x0 < 0 || y0 < 0 || x0 >= x1 || y0 >= y1
+      || x1 > (long) target.width || y1 > (long) target.height)
+    return NO;
+
+  NSUInteger width = x1 - x0, height = y1 - y0;
+  if (self.cellTexture.width < width || self.cellTexture.height < height)
+    {
+      MTLTextureDescriptor *td = [MTLTextureDescriptor
+        texture2DDescriptorWithPixelFormat:target.pixelFormat
+                                     width:MAX (width, self.cellTexture.width)
+                                    height:MAX (height,
+                                                self.cellTexture.height)
+                                 mipmapped:NO];
+      td.usage = MTLTextureUsageShaderRead;
+      td.storageMode = MTLStorageModePrivate;
+      id<MTLTexture> cell = [g_device newTextureWithDescriptor:td];
+      self.cellTexture = cell;
+      [cell release];
+    }
+
+  /* The copy runs after what was drawn so far, as in scrollRunFrom.  */
+  mtl_flush_batch ();
+  [self.encoder endEncoding];
+  id<MTLBlitCommandEncoder> blit = [self.cmdBuf blitCommandEncoder];
+  [blit copyFromTexture:target sourceSlice:0 sourceLevel:0
+           sourceOrigin:MTLOriginMake (x0, y0, 0)
+             sourceSize:MTLSizeMake (width, height, 1)
+              toTexture:self.cellTexture destinationSlice:0 destinationLevel:0
+      destinationOrigin:MTLOriginMake (0, 0, 0)];
+  [blit endEncoding];
+  [self openRenderEncoderClear:NO];
+  return YES;
 }
 
 /* shift_glyphs_for_insert: move an area horizontally by SHIFT logical
@@ -2169,6 +2257,7 @@ mtl_set_texture (id<MTLTexture> *slot, id<MTLTexture> texture)
     self.snapshotTexture = nil;
   mtl_set_texture (&sceneTexture, self.staticTexture);
   mtl_set_texture (&sceneSnapshot, self.snapshotTexture);
+  mtl_set_texture (&sceneCell, self.cellTexture);
 
   self.needsPresent = NO;
   [NSObject cancelPreviousPerformRequestsWithTarget:self
@@ -2406,7 +2495,9 @@ mtl_set_texture (id<MTLTexture> *slot, id<MTLTexture> texture)
 
   struct mtl_overlays overlays = { .enc = enc, .size = sz,
                                    .target = sceneTexture,
-                                   .snapshot = sceneSnapshot };
+                                   .snapshot = sceneSnapshot,
+                                   .cell = sceneCell,
+                                   .background = comp.scene.background };
   gfx_comp_draw (&comp, now, mtl_draw_overlay, &overlays);
   mtl_flush_overlays (&overlays);
   if (comp.scene.image)
@@ -2964,6 +3055,12 @@ mtl_drv_copy_region (struct frame *f, int x, int y, int w, int h,
     [fd scrollRunFrom:y to:dst_y x:x width:w height:h];
 }
 
+static bool
+mtl_drv_keep_cell (struct frame *f, int x, int y, int w, int h)
+{
+  return [mtl_get_frame_data (f) keepCellX:x y:y width:w height:h];
+}
+
 static CTFontRef
 mtl_drv_ctfont (struct font *font)
 {
@@ -3452,6 +3549,7 @@ static struct gfx_driver mtl_gfx_driver =
   .now                  = mtl_drv_now,
   .focus_frame          = mtl_drv_focus_frame,
   .take_snapshot        = mtl_drv_take_snapshot,
+  .keep_cell            = mtl_drv_keep_cell,
   .set_shader           = mtl_drv_set_shader,
   .set_image            = mtl_drv_set_image,
   .watch_input          = mtl_drv_watch_input,

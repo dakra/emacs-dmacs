@@ -30,10 +30,11 @@
 ;;   (gpu-enable)
 ;;
 ;;   ;; Configure cursor animation
-;;   (setq gpu-cursor-animation 'spring)  ;; or 'torpedo, 'pixiedust, etc.
+;;   (setopt gpu-cursor-animation 'smear)  ;; or 'block, 'torpedo, etc.
 ;;
 ;; Cursor modes:
-;;   block       Static filled rectangle (fastest, default)
+;;   smooth      Slides along the line and to an adjacent one (default)
+;;   block       Moves at once, as without the GPU backend
 ;;   spring      Critically-damped spring (smooth)
 ;;   torpedo     Trail of past positions
 ;;   sonicboom   Expanding ring on jump
@@ -83,6 +84,7 @@
     ('beam     7)
     ('smear    8)
     ('shader   9)
+    ('smooth   10)
     (_ 1)))
 
 ;; Old names (pre-0.2) for the customs defined below.
@@ -95,10 +97,11 @@
 ;; ---------------------------------------------------------------------------
 ;; Customizable variables
 
-(defcustom gpu-cursor-animation 'block
+(defcustom gpu-cursor-animation 'smooth
   "Cursor animation mode for the GPU backend.
 Possible values:
-  `block'      Static filled rectangle, no effect
+  `smooth'     Slides along the line and to an adjacent one
+  `block'      No effect, the cursor of `cursor-type' moves at once
   `spring'     Critically-damped spring physics
   `torpedo'    Trail of last N cursor positions
   `sonicboom'  Expanding ring when cursor jumps far
@@ -108,7 +111,8 @@ Possible values:
   `beam'       Thin vertical bar
   `smear'      Stretches from the old cell into the new one
   `shader'     The effect of the shader in `gpu-cursor-shader'"
-  :type '(choice (const :tag "Block (static, default)" block)
+  :type '(choice (const :tag "Smooth (default)" smooth)
+                 (const :tag "Block (static)" block)
                  (const :tag "Spring (smooth)" spring)
                  (const :tag "Torpedo (trail)" torpedo)
                  (const :tag "Sonicboom (ring)" sonicboom)
@@ -359,12 +363,10 @@ and if `gpu-animations-enabled' is non-nil."
                                      (window-buffer))))
     (gpu-fade-cursor (min gpu-cursor-blink-fade blink-cursor-interval))))
 
-(defcustom gpu-cursor-effects-while-typing nil
-  "If non-nil, the cursor effects also fire while typing.
-By default they are suppressed during text-editing commands (see
-`gpu-cursor-typing-commands'), so only cursor movement and jumps
-trigger the rings, bursts and trail.  This keeps the effects from
-flashing on every inserted or deleted character."
+(defcustom gpu-cursor-effects-while-typing t
+  "If non-nil, the cursor effects also run while typing.
+If nil, the commands in `gpu-cursor-typing-commands' move the cursor
+without an effect, except that the `spring' cursor always glides."
   :type 'boolean
   :set #'set-default
   :group 'gpu)
@@ -501,7 +503,8 @@ The window system still handles events, menus, and scroll bars."
                              (if (cdr (assq 'animations status)) "on" "off")
                              (nth (cdr (assq 'cursor-mode status))
                                   '(block spring torpedo sonicboom ripple
-                                    pixiedust hollow beam smear shader)))
+                                    pixiedust hollow beam smear shader
+                                    smooth)))
                    "")
                  (round (* 100 (alist-get 'atlas-fill stats)))
                  (alist-get 'atlas-overflows stats)
@@ -514,9 +517,9 @@ The window system still handles events, menus, and scroll bars."
   "Interactively set cursor animation MODE."
   (interactive
    (list (intern (completing-read "Cursor mode: "
-                                  '("block" "spring" "torpedo" "sonicboom"
-                                    "ripple" "pixiedust" "hollow" "beam"
-                                    "smear" "shader")
+                                  '("smooth" "block" "spring" "torpedo"
+                                    "sonicboom" "ripple" "pixiedust" "hollow"
+                                    "beam" "smear" "shader")
                                   nil t))))
   (setopt gpu-cursor-animation mode)
   (message "GPU cursor mode: %s" mode))
