@@ -19,6 +19,10 @@ branch `dmacs`.
 - **Draw cursor effects with Ghostty shaders**: with `shader` as the value
   of `gpu-cursor-animation`, the file in `gpu-cursor-shader` draws the
   effect of a cursor move, on macOS and on GNU/Linux.
+- **Let the cursor slide to a place nearby**: the `smooth` value of
+  `gpu-cursor-animation`, which is the default.  The cursor slides while
+  you type and move along a line or to an adjacent one, and jumps to other
+  places.  `gpu-cursor-effects-while-typing` is on by default.
 - **Let the blinking cursor fade**: with `gpu-cursor-blink-fade`, the
   cursor of `blink-cursor-mode` appears and disappears gradually.
 - **Show an image behind the text**: `gpu-background-image` is a file with

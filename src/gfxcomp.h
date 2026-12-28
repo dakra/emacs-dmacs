@@ -51,6 +51,7 @@ enum gfx_cursor_mode
   GFX_CURSOR_BEAM,		/* drawn as a thin bar, no effect */
   GFX_CURSOR_SMEAR,		/* it stretches there from the old cell */
   GFX_CURSOR_SHADER,		/* a shader draws the effect */
+  GFX_CURSOR_SMOOTH,		/* it slides to a place nearby */
 };
 
 /* The most samples of a trail, and the most particles and rings.  */
@@ -111,11 +112,25 @@ struct gfx_cursor
 {
   unsigned serial;		/* incremented when the rect changes */
   int x, y, width, height;
+  int cell_width, cell_height;	/* of the character that it is on */
   unsigned long color;
   int style;			/* one of Ghostty's CURSORSTYLE_* */
   bool hidden;			/* nothing to show, e.g. blinked off */
   bool absent;			/* nothing to show when blinked on either */
   bool suppress;		/* the last move starts no effects */
+  unsigned jump;		/* serial of the last move that does not slide */
+};
+
+/* The text that a window showed when redisplay last drew the cursor.  */
+struct gfx_cursor_view
+{
+  EMACS_INT window;		/* its sequence number */
+  int left, top;
+  const void *buffer;		/* only to be compared */
+  ptrdiff_t start, hscroll;
+  int vscroll;
+  ptrdiff_t point;
+  modiff_count chars_modiff;
 };
 
 /* What the overlays of a frame depend on.  */
@@ -198,7 +213,7 @@ struct gfx_animator
   /* The cell of the cursor, and its color.  */
   float x, y, width, height;
   unsigned long color;
-  bool hidden;
+  bool hidden, absent;
 
   /* The opacity of the cursor if an overlay draws it.  */
   float opacity;
@@ -214,6 +229,11 @@ struct gfx_animator
      any has yet to arrive.  */
   float smear_x[4], smear_y[4], smear_tau[4];
   bool smearing;
+
+  /* GFX_CURSOR_SMOOTH: where the cursor started to slide to the cell, and
+     when, or 0 if it does not slide.  */
+  float slide_x, slide_y, slide_width, slide_height;
+  double slide_start;
 
   /* GFX_CURSOR_TORPEDO: past positions and the seconds since then, in a
      ring buffer with the oldest at trail_head.  */
@@ -252,6 +272,7 @@ struct gfx_comp
   /* The scene to publish next.  It belongs to the thread that draws,
      what follows is guarded by the compositor lock.  */
   struct gfx_scene next;
+  struct gfx_cursor_view view;	/* belongs to that thread, too */
 
   /* The scene published last, and whether it was not presented yet.  */
   struct gfx_scene scene;
@@ -299,10 +320,14 @@ extern void gfx_comp_unlock (void);
 extern struct gfx_comp *gfx_frame_comp (struct frame *f);
 
 /* Tell the cursor effects of F where the cursor is, or with a WIDTH or
-   HEIGHT that is not positive that there is none to show.  Return true
-   if an overlay draws the cursor, and redisplay must not.  */
+   HEIGHT that is not positive that there is none to show.  CELL_WIDTH and
+   CELL_HEIGHT are the size of the character that it is on.  A render cycle
+   is open unless there is none to show, and the text around the cursor was
+   drawn, but not the cursor.  Return true if an overlay draws the cursor,
+   and redisplay must not.  */
 extern bool gfx_note_cursor (struct frame *f, int x, int y, int width,
-			     int height, unsigned long color);
+			     int height, int cell_width, int cell_height,
+			     unsigned long color);
 
 /* Bring the border of F's selected window, the dimming of the other ones
    and the flash up to date.  Present F if one of them changed, or if
@@ -321,10 +346,11 @@ extern bool gfx_fade_active_p (struct frame *f);
 extern bool gfx_start_cursor_fade (struct frame *f, float secs);
 extern void gfx_end_cursor_fade (struct frame *f);
 
-/* Likewise, if that cell overlaps the rect at X, Y, in which the text is
-   about to change.  */
-extern void gfx_end_cursor_fade_in (struct frame *f, int x, int y, int width,
-				    int height);
+/* The text in the rect at X, Y is about to change.  If the cell of F's
+   cursor overlaps it, end that fade, and let the cursor not slide any
+   further.  */
+extern void gfx_note_text_change (struct frame *f, int x, int y, int width,
+				  int height);
 
 /* For the driver.  */
 
@@ -368,6 +394,13 @@ enum gfx_quad_kind
 				   likewise */
   GFX_QUAD_TARGET,		/* the render target there, which replaces
 				   what is below */
+  GFX_QUAD_CELL,		/* likewise what keep_cell of the driver kept;
+				   R and G are the left and the top edge of
+				   the cell */
+  GFX_QUAD_TEXT,		/* one color, with the text of the render
+				   target there in the frame's background
+				   color; A is the y of a row of pixels that
+				   has the background of that text */
 };
 
 struct gfx_quad

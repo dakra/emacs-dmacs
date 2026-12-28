@@ -1412,13 +1412,14 @@ gfx_draw_glyph_string (struct glyph_string *s)
 }
 
 /* Redisplay is about to change the text of UPDATED_ROW in W.  Don't let
-   what the cell of the cursor showed before fade out over it.  */
+   what the cell of the cursor showed before fade out over it, nor the
+   cursor slide over it.  */
 static void
 gfx_note_row_change (struct window *w, struct glyph_row *updated_row)
 {
-  gfx_end_cursor_fade_in (WINDOW_XFRAME (w), WINDOW_LEFT_EDGE_X (w),
-                          WINDOW_TO_FRAME_PIXEL_Y (w, w->output_cursor.y),
-                          WINDOW_PIXEL_WIDTH (w), updated_row->height);
+  gfx_note_text_change (WINDOW_XFRAME (w), WINDOW_LEFT_EDGE_X (w),
+                        WINDOW_TO_FRAME_PIXEL_Y (w, w->output_cursor.y),
+                        WINDOW_PIXEL_WIDTH (w), updated_row->height);
 }
 
 void
@@ -1765,8 +1766,8 @@ gfx_scroll_run (struct window *w, struct run *run)
   /* The cursor is part of the rendered pixels; erase it so the copy does
      not carry it along.  It is drawn again when the window update ends.  */
   gui_clear_cursor (w);
-  gfx_end_cursor_fade_in (f, x, min (from_y, to_y), width,
-                          height + eabs (to_y - from_y));
+  gfx_note_text_change (f, x, min (from_y, to_y), width,
+                        height + eabs (to_y - from_y));
 
   gfx_drv->copy_region (f, x, from_y, width, height, x, to_y);
 }
@@ -1843,7 +1844,7 @@ gfx_hide_animated_cursor (struct window *w)
 {
   struct frame *f = WINDOW_XFRAME (w);
   if (w == XWINDOW (f->selected_window) && !w->secondary_cursor_drawing_p)
-    gfx_note_cursor (f, 0, 0, 0, 0, 0);
+    gfx_note_cursor (f, 0, 0, 0, 0, 0, 0, 0);
 }
 
 void
@@ -1900,6 +1901,7 @@ gfx_draw_window_cursor (struct window *w,
 
   int fx, fy, h, cursor_height;
   get_phys_cursor_geometry (w, row, phys_cursor_glyph, &fx, &fy, &h);
+  int cell_width = w->phys_cursor_width, cell_height = h;
 
   if (cursor_type == BAR_CURSOR)
     {
@@ -1961,7 +1963,8 @@ gfx_draw_window_cursor (struct window *w,
      to avoid a double cursor.  */
   bool animated = (w == XWINDOW (f->selected_window)
                    && !w->secondary_cursor_drawing_p
-                   && gfx_note_cursor (f, fx, fy, cwidth, h, cc));
+                   && gfx_note_cursor (f, fx, fy, cwidth, h, cell_width,
+                                       cell_height, cc));
 
   if (!animated)
     switch (cursor_type)

@@ -10,9 +10,9 @@ Replacing with a Perl-compatible regexp, with a preview while you type:
 
 <img src="https://gist.githubusercontent.com/dakra/d27f0b0756f7968c8d5211d2f8acc844/raw/fa0873f0013a93fcc572b99ae2279a5ceea1de5b/query-replace.webp" width="800" alt="Typing a regexp with three groups highlights the dates in a Lisp list, typing the replacement shows each date with the year first next to the old one, and an exclamation mark replaces them all">
 
-- **Cursor effects:** a cursor that stretches from place to place, several
-  others, and cursor shaders written for the terminal
-  [Ghostty](https://ghostty.org).
+- **Cursor effects:** a cursor that slides along as you type, one that
+  stretches from place to place, several others, and cursor shaders written
+  for the terminal [Ghostty](https://ghostty.org).
 - **Windows and popups:** a border around the selected window, a flash
   when another window is selected, dimming of the others, a cross-fade when
   a window shows another buffer, and popups that fade in.
@@ -39,8 +39,8 @@ Replacing with a Perl-compatible regexp, with a preview while you type:
   scrolling.
   [CHANGES.md](CHANGES.md) lists all changes.
 
-The effects for windows and popups are on by default, except the dimming,
-and a blinking cursor fades.  [Using the GPU
+By default, the cursor slides to a place nearby, a blinking cursor fades, and
+the effects for windows and popups are on, except the dimming.  [Using the GPU
 backend](#using-the-gpu-backend) describes the options for all effects.
 
 A translucent and blurred background, and a video that keeps playing while
@@ -210,8 +210,7 @@ start with `ns-` only have an effect with Metal.  For example:
 
 ```elisp
 (with-eval-after-load 'gpu
-  (setopt gpu-cursor-animation 'smear
-          gpu-cursor-effects-while-typing t
+  (setopt gpu-cursor-animation 'smear     ; 'block for no effect
           gpu-window-border-width 2       ; nil for no border
           gpu-window-border-color 'link   ; a face or a color name
           gpu-inactive-window-dim 0.15    ; nil for no dimming
@@ -243,21 +242,21 @@ Cursor:
 
 | Option | Default | Description |
 | --- | --- | --- |
-| `gpu-cursor-animation` | `block` | Cursor style, see the list below. |
+| `gpu-cursor-animation` | `smooth` | Cursor style, see the list below. |
 | `gpu-cursor-smear-duration` | `0.12` | Time the `smear` cursor takes to reach its new cell.  Moves of less than 100 pixels take less, down to half.  0 turns the smear off. |
 | `gpu-trail-length` | `20` | Number of positions in the trail of the `torpedo` cursor, 1 to 40.  A change takes effect after `M-x gpu-enable`. |
 | `gpu-cursor-shader` | `nil` | File with the shader that draws the effect of the `shader` cursor, see below. |
 | `gpu-cursor-shader-duration` | `0.5` | Time the shader runs after a cursor move, at most 60. |
 | `gpu-cursor-shader-margin` | `150` | Pixels around the old and the new place of the cursor that the shader can change, nil for the whole frame. |
 | `gpu-cursor-blink-fade` | `0.2` | Time the cursor of `blink-cursor-mode` takes to appear and to disappear, nil for no fade. |
-| `gpu-cursor-effects-while-typing` | `nil` | Whether the smear, trail, rings, particles and the shader also play after typing and editing commands. |
+| `gpu-cursor-effects-while-typing` | `t` | Whether the cursor effects also play after typing and editing commands; `spring` always does.  While an effect runs, new text can take one refresh of the display longer to show. |
 | `gpu-cursor-typing-commands` | `self-insert-command`, `newline`, `yank`, ... | The commands that count as typing.  A command whose symbol has a non-nil `gpu-typing-command` property counts too. |
 | `gpu-animations-enabled` | `t` | Whether the cursor is drawn by the animation layer.  If nil, it is a plain cursor without effects.  `M-x gpu-toggle-animations` switches it. |
 
 The values of `gpu-cursor-animation`, which `M-x gpu-set-cursor` also
 offers:
 
-- `block`: a filled rectangle
+- `block`: the cursor of `cursor-type`, without an effect
 - `hollow`: an outlined box
 - `beam`: a thin vertical bar
 
@@ -265,6 +264,7 @@ These ones move, here all with the same commands:
 
 | Style | Description | |
 | --- | --- | --- |
+| `smooth` | Slides to a new place in the same window that is on the same line or on the one above or below.  Moves at once to any other place. | |
 | `spring` | Glides to the new position. | <img src="https://gist.githubusercontent.com/dakra/d27f0b0756f7968c8d5211d2f8acc844/raw/eaf691fee6348bf300688234d0de9c68fb396498/cursor-spring.webp" width="320" alt="The spring cursor"> |
 | `smear` | Stretches from the old cell into the new one. | <img src="https://gist.githubusercontent.com/dakra/d27f0b0756f7968c8d5211d2f8acc844/raw/31989849b6ced116096626a3faba76435ea96cfe/cursor-smear.webp" width="320" alt="The smear cursor"> |
 | `torpedo` | Leaves a trail of past positions. | <img src="https://gist.githubusercontent.com/dakra/d27f0b0756f7968c8d5211d2f8acc844/raw/f86699d324685fd68a1bbc62fdd319111a04f67d/cursor-torpedo.webp" width="320" alt="The torpedo cursor"> |
