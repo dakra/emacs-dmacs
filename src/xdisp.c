@@ -5249,6 +5249,12 @@ face_before_or_after_it_pos (struct it *it, bool before_p)
 	}
       eassert (BEGV <= CHARPOS (pos) && CHARPOS (pos) <= ZV);
 
+      /* The face cannot change before the next stop position.  */
+      if (!before_p && it->method == GET_FROM_BUFFER
+	  && IT_CHARPOS (*it) < CHARPOS (pos)
+	  && CHARPOS (pos) < it->stop_charpos)
+	return it->face_id;
+
       /* Determine face for CHARSET_ASCII, or unibyte.  */
       face_id = face_at_buffer_position (it->w,
 					 CHARPOS (pos),
