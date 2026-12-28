@@ -72,6 +72,7 @@ static struct window *set_window_margins (struct window *, Lisp_Object,
 static struct window *set_window_scroll_bars (struct window *, Lisp_Object,
 					      Lisp_Object, Lisp_Object,
 					      Lisp_Object, Lisp_Object);
+static bool update_text_area_width (struct window *);
 static void apply_window_adjustment (struct window *);
 
 /* This is the window in which the terminal's cursor should
@@ -1490,6 +1491,17 @@ coordinates_in_window (register struct window *w, int x, int y)
 	      shouldn't a pseudo window always be rightmost?  */
 	   && x > right_x - ux)
     return ON_VERTICAL_BORDER;
+
+  /* The blank parts of the marginal areas belong to the text.  */
+  int fringe_left = (WINDOW_HAS_FRINGES_OUTSIDE_MARGINS (w)
+		     ? WINDOW_LEFT_FRINGE_WIDTH (w) : 0);
+  int fringe_right = (WINDOW_HAS_FRINGES_OUTSIDE_MARGINS (w)
+		      ? WINDOW_RIGHT_FRINGE_WIDTH (w) : 0);
+  if ((x >= left_x + fringe_left
+       && x < left_x + fringe_left + WINDOW_LEFT_PADDING_WIDTH (w))
+      || (x <= right_x - fringe_right
+	  && x > right_x - fringe_right - WINDOW_RIGHT_PADDING_WIDTH (w)))
+    return ON_TEXT;
 
   if (x < text_left)
     {
@@ -4440,6 +4452,9 @@ set_window_buffer (Lisp_Object window, Lisp_Object buffer,
       /* Set left and right marginal area width from buffer.  */
       set_window_margins (w, BVAR (b, left_margin_cols),
 			  BVAR (b, right_margin_cols));
+      /* A frame that is being made does not have a root window yet.  */
+      if (!NILP (XFRAME (w->frame)->root_window))
+	update_text_area_width (w);
       apply_window_adjustment (w);
     }
 
@@ -5642,6 +5657,11 @@ set correctly.  See the code of `split-window' for how this is done.  */)
       /* Get special geometry settings from reference window.  */
       n->left_margin_cols = r->left_margin_cols;
       n->right_margin_cols = r->right_margin_cols;
+      n->left_padding_cols = r->left_padding_cols;
+      n->right_padding_cols = r->right_padding_cols;
+      n->text_area_width = r->text_area_width;
+      n->text_area_centered = r->text_area_centered;
+      n->lnum_pixel_width = r->lnum_pixel_width;
       n->left_fringe_width = r->left_fringe_width;
       n->right_fringe_width = r->right_fringe_width;
       n->fringes_outside_margins = r->fringes_outside_margins;
@@ -7697,6 +7717,7 @@ struct saved_window
   Lisp_Object start_at_line_beg;
   Lisp_Object display_table;
   Lisp_Object left_margin_cols, right_margin_cols;
+  Lisp_Object text_area_width, text_area_centered, lnum_pixel_width;
   Lisp_Object left_fringe_width, right_fringe_width;
   Lisp_Object fringes_outside_margins, fringes_persistent;
   Lisp_Object scroll_bar_width, vertical_scroll_bar_type;
@@ -7948,6 +7969,10 @@ the return value is nil.  Otherwise the value is t.  */)
 	  wset_display_table (w, p->display_table);
 	  w->left_margin_cols = XFIXNUM (p->left_margin_cols);
 	  w->right_margin_cols = XFIXNUM (p->right_margin_cols);
+	  w->left_padding_cols = w->right_padding_cols = 0;
+	  w->text_area_width = XFIXNUM (p->text_area_width);
+	  w->text_area_centered = !NILP (p->text_area_centered);
+	  w->lnum_pixel_width = XFIXNUM (p->lnum_pixel_width);
 	  if (w->current_matrix
 	      && (w->left_fringe_width != XFIXNUM (p->left_fringe_width)
 		  || w->right_fringe_width != XFIXNUM (p->right_fringe_width)
@@ -8082,6 +8107,8 @@ the return value is nil.  Otherwise the value is t.  */)
 	}
 
       fset_root_window (f, data->root_window);
+      /* A change of the focus below draws the cursor.  */
+      adjust_text_area_padding (XWINDOW (FRAME_ROOT_WINDOW (f)));
       /* Arrange *not* to restore point in the buffer that was
 	 current when the window configuration was saved.  */
       if (EQ (XWINDOW (data->current_window)->contents, new_current_buffer))
@@ -8371,8 +8398,13 @@ save_window_save (Lisp_Object window, struct Lisp_Vector *vector, ptrdiff_t i)
       XSETFASTINT (p->hscroll_whole, w->hscroll_whole);
       XSETFASTINT (p->vscroll, -w->vscroll);
       p->display_table = w->display_table;
-      p->left_margin_cols = make_fixnum (w->left_margin_cols);
-      p->right_margin_cols = make_fixnum (w->right_margin_cols);
+      p->left_margin_cols
+	= make_fixnum (w->left_margin_cols - w->left_padding_cols);
+      p->right_margin_cols
+	= make_fixnum (w->right_margin_cols - w->right_padding_cols);
+      p->text_area_width = make_fixnum (w->text_area_width);
+      p->text_area_centered = w->text_area_centered ? Qt : Qnil;
+      p->lnum_pixel_width = make_fixnum (w->lnum_pixel_width);
       p->left_fringe_width = make_fixnum (w->left_fringe_width);
       p->right_fringe_width = make_fixnum (w->right_fringe_width);
       p->fringes_outside_margins = w->fringes_outside_margins ? Qt : Qnil;
@@ -8551,7 +8583,8 @@ set_window_margins (struct window *w, Lisp_Object left_width,
   int left = NILP (left_width) ? 0 : extract_dimension (left_width);
   int right = NILP (right_width) ? 0 : extract_dimension (right_width);
 
-  if (w->left_margin_cols != left || w->right_margin_cols != right)
+  if (w->left_margin_cols - w->left_padding_cols != left
+      || w->right_margin_cols - w->right_padding_cols != right)
     {
       /* Don't change anything if new margins won't fit.  */
       if ((WINDOW_PIXEL_WIDTH (w)
@@ -8560,8 +8593,13 @@ set_window_margins (struct window *w, Lisp_Object left_width,
 	   - (left + right) * unit)
 	  >= MIN_SAFE_WINDOW_PIXEL_WIDTH (w))
 	{
-	  w->left_margin_cols = left;
-	  w->right_margin_cols = right;
+	  w->left_margin_cols = left + w->left_padding_cols;
+	  w->right_margin_cols = right + w->right_padding_cols;
+
+	  /* The glyph matrices do not change if the padding makes up for
+	     the new margins.  */
+	  if (w->left_padding_cols > 0 || w->right_padding_cols > 0)
+	    windows_or_buffers_changed = 36;
 
 	  return w;
 	}
@@ -8604,14 +8642,251 @@ WINDOW must be a live window and defaults to the selected one.
 
 Value is a cons of the form (LEFT-WIDTH . RIGHT-WIDTH).
 If a marginal area does not exist, its width will be returned
-as nil.  */)
+as nil.  The blank columns that `text-area-width-mode' adds are not
+included, see `window-text-area-padding' for these.  */)
   (Lisp_Object window)
 {
   struct window *w = decode_live_window (window);
-  return Fcons (w->left_margin_cols
-		? make_fixnum (w->left_margin_cols) : Qnil,
-		w->right_margin_cols
-		? make_fixnum (w->right_margin_cols) : Qnil);
+  int left = w->left_margin_cols - w->left_padding_cols;
+  int right = w->right_margin_cols - w->right_padding_cols;
+  return Fcons (left ? make_fixnum (left) : Qnil,
+		right ? make_fixnum (right) : Qnil);
+}
+
+DEFUN ("window-text-area-padding", Fwindow_text_area_padding,
+       Swindow_text_area_padding, 0, 1, 0,
+       doc: /* Return the number of blank columns beside the text area of WINDOW.
+WINDOW must be a live window and defaults to the selected one.
+
+The value is a cons of the form (LEFT . RIGHT).  These are the columns
+that `text-area-width-mode' takes from the text area.  They are at the
+outer edges of the marginal areas of WINDOW and as wide as the default
+character of its frame.  */)
+  (Lisp_Object window)
+{
+  struct window *w = decode_live_window (window);
+  return Fcons (make_fixnum (w->left_padding_cols),
+		make_fixnum (w->right_padding_cols));
+}
+
+/* Return the number of columns to which 'text-area-width' limits the
+   text area of windows displaying buffer B, or 0 if there is no limit.  */
+
+int
+text_area_columns (struct buffer *b)
+{
+  if (NILP (BVAR (b, text_area_width_mode)))
+    return 0;
+
+  Lisp_Object width = BVAR (b, text_area_width);
+  if (EQ (width, Qt))
+    width = BVAR (b, fill_column);
+  return RANGED_FIXNUMP (1, width, INT_MAX) ? XFIXNUM (width) : 0;
+}
+
+/* Return the width in pixels of a character in the default face of
+   window W, which displays buffer B.  */
+
+static int
+default_char_width (struct window *w, struct buffer *b)
+{
+  struct frame *f = WINDOW_XFRAME (w);
+  int width = FRAME_COLUMN_WIDTH (f);
+
+#ifdef HAVE_WINDOW_SYSTEM
+  /* There is no face cache yet when a new frame gets its first
+     buffer.  */
+  if (FRAME_WINDOW_P (f) && FRAME_FACE_CACHE (f))
+    {
+      specpdl_ref count = SPECPDL_INDEX ();
+      record_unwind_current_buffer ();
+      set_buffer_internal_1 (b);
+      specbind (Qinhibit_quit, Qt);
+      int face_id = lookup_basic_face (w, f, DEFAULT_FACE_ID);
+      if (face_id != DEFAULT_FACE_ID)
+	{
+	  struct face *face = FACE_FROM_ID_OR_NULL (f, face_id);
+	  if (face && face->font)
+	    width = (face->font->average_width
+		     ? face->font->average_width
+		     : face->font->space_width);
+	}
+      unbind_to (count, Qnil);
+    }
+#endif
+
+  return width;
+}
+
+/* Compute the widths of the blank parts of W's marginal areas from the
+   size of W and W->text_area_width.  Store them in *LEFT and *RIGHT.  */
+
+static void
+compute_text_area_padding (struct window *w, int *left, int *right)
+{
+  int padding = 0;
+
+  if (w->text_area_width > 0)
+    {
+      int width = (WINDOW_PIXEL_WIDTH (w)
+		   - WINDOW_SCROLL_BAR_AREA_WIDTH (w)
+		   - WINDOW_RIGHT_DIVIDER_WIDTH (w)
+		   - WINDOW_FRINGES_WIDTH (w)
+		   - WINDOW_MARGINS_WIDTH (w)
+		   + WINDOW_LEFT_PADDING_WIDTH (w)
+		   + WINDOW_RIGHT_PADDING_WIDTH (w));
+      /* The border glyph takes a column of the text area.  */
+      if (!FRAME_WINDOW_P (WINDOW_XFRAME (w)) && !WINDOW_RIGHTMOST_P (w))
+	width--;
+      padding = max (0, ((width - w->text_area_width)
+			 / WINDOW_FRAME_COLUMN_WIDTH (w)));
+    }
+
+  *left = w->text_area_centered ? padding / 2 : 0;
+  *right = padding - *left;
+}
+
+/* Update W->lnum_pixel_width if the text area of W is limited.  */
+
+static void
+update_line_number_width (struct window *w)
+{
+  struct buffer *b = XBUFFER (w->contents);
+
+  if (MINI_WINDOW_P (w) || !w->desired_matrix || text_area_columns (b) == 0)
+    return;
+
+  specpdl_ref count = SPECPDL_INDEX ();
+  record_unwind_current_buffer ();
+  set_buffer_internal_1 (b);
+  if (NILP (Vdisplay_line_numbers))
+    w->lnum_pixel_width = 0;
+  else
+    {
+      int width, pixel_width;
+      int left = w->left_padding_cols, right = w->right_padding_cols;
+      ptrdiff_t opoint = PT, opoint_byte = PT_BYTE;
+
+      if (w != XWINDOW (selected_window))
+	{
+	  struct text_pos point;
+	  CLIP_TEXT_POS_FROM_MARKER (point, w->pointm);
+	  TEMP_SET_PT_BOTH (CHARPOS (point), BYTEPOS (point));
+	}
+
+      /* Line numbers that do not fit into the text area are left out, so
+	 measure them in all of the window.  */
+      w->left_margin_cols -= left;
+      w->right_margin_cols -= right;
+      w->left_padding_cols = w->right_padding_cols = 0;
+      line_number_display_width (w, &width, &pixel_width);
+      w->left_margin_cols += left;
+      w->right_margin_cols += right;
+      w->left_padding_cols = left;
+      w->right_padding_cols = right;
+
+      TEMP_SET_PT_BOTH (opoint, opoint_byte);
+
+      /* Text properties can hide the number of the first line only.  In a
+	 proportional font, the width depends on the digits; ignore small
+	 differences, so that scrolling does not change the text area.  */
+      if (pixel_width > w->lnum_pixel_width
+	  || (pixel_width > 0
+	      && (w->lnum_pixel_width - pixel_width
+		  >= FRAME_COLUMN_WIDTH (WINDOW_XFRAME (w)))))
+	w->lnum_pixel_width = pixel_width;
+    }
+  unbind_to (count, Qnil);
+}
+
+/* Update W->text_area_width and W->text_area_centered for the buffer
+   that W displays.  Return true if this changes the marginal areas or
+   the border of W.  */
+
+static bool
+update_text_area_width (struct window *w)
+{
+  struct buffer *b = XBUFFER (w->contents);
+  struct frame *f = WINDOW_XFRAME (w);
+  int columns = (MINI_WINDOW_P (w) || FRAME_TOOLTIP_P (f)
+		 ? 0 : text_area_columns (b));
+  int width = 0;
+
+  if (columns > 0)
+    {
+      int char_width = default_char_width (w, b);
+      /* Without a right fringe, the last column of the text area is for
+	 the continuation glyph.  */
+      if (WINDOW_RIGHT_FRINGE_WIDTH (w) == 0 && !f->no_special_glyphs)
+	width = char_width;
+      if (ckd_mul (&columns, columns, char_width))
+	columns = INT_MAX;
+      /* Line numbers need four columns beside them, and redisplay does not
+	 end if a double-width character does not fit into a line.  */
+      columns = max (columns, 4 * FRAME_COLUMN_WIDTH (f));
+      if (ckd_add (&width, width, columns)
+	  || ckd_add (&width, width, w->lnum_pixel_width))
+	width = 0;
+    }
+
+  bool width_changed = width != w->text_area_width;
+  w->text_area_width = width;
+  w->text_area_centered = !NILP (BVAR (b, text_area_center));
+
+  int left, right;
+  compute_text_area_padding (w, &left, &right);
+  return (left != w->left_padding_cols || right != w->right_padding_cols
+	  || (width_changed && right > 0));
+}
+
+/* Adapt the marginal areas of the live windows in the window tree
+   rooted at W to the sizes of the windows.  This must not access
+   buffers or faces, because it runs while a window is being created
+   and while the layout of windows is in an intermediate state.  */
+
+void
+adjust_text_area_padding (struct window *w)
+{
+  for (; w; w = NILP (w->next) ? NULL : XWINDOW (w->next))
+    if (WINDOWP (w->contents))
+      adjust_text_area_padding (XWINDOW (w->contents));
+    else
+      {
+	int left, right;
+	compute_text_area_padding (w, &left, &right);
+	w->left_margin_cols += left - w->left_padding_cols;
+	w->right_margin_cols += right - w->right_padding_cols;
+	w->left_padding_cols = left;
+	w->right_padding_cols = right;
+      }
+}
+
+/* Adapt the marginal areas of the live windows in the window tree
+   rooted at W to 'text-area-width' and to what the width of the text
+   area depends on, such as the font of the default face.  Return true
+   if this changes a window.  */
+
+bool
+update_text_areas (struct window *w)
+{
+  bool changed = false;
+
+  for (; w; w = NILP (w->next) ? NULL : XWINDOW (w->next))
+    if (WINDOWP (w->contents))
+      changed |= update_text_areas (XWINDOW (w->contents));
+    else if (BUFFERP (w->contents))
+      {
+	update_line_number_width (w);
+	if (update_text_area_width (w))
+	  {
+	    apply_window_adjustment (w);
+	    FRAME_WINDOW_CHANGE (WINDOW_XFRAME (w)) = true;
+	    windows_or_buffers_changed = 36;
+	    changed = true;
+	  }
+      }
+
+  return changed;
 }
 
 
@@ -9799,6 +10074,7 @@ name to `'ignore'.  */);
   defsubr (&Scurrent_window_configuration);
   defsubr (&Sset_window_margins);
   defsubr (&Swindow_margins);
+  defsubr (&Swindow_text_area_padding);
   defsubr (&Sset_window_fringes);
   defsubr (&Swindow_fringes);
   defsubr (&Sset_window_scroll_bars);

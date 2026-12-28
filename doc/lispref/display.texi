@@ -6067,6 +6067,53 @@ the function returns @code{(nil)}.  If @var{window} is @code{nil}, the
 selected window is used.
 @end defun
 
+@cindex text area, limiting its width
+  A window can also have blank columns beside its text, which limit the
+width of the text area.  This is the case in buffers where the minor mode
+@code{text-area-width-mode} is enabled.  The following variables have no
+effect in other buffers.
+
+@defvar text-area-width
+This variable specifies how many columns the text area of a window that
+displays the buffer has at most.  Continuation lines wrap at that width.
+The default is @code{t}, which stands for the value of @code{fill-column}
+(@pxref{Margins, Fill Margins}).  The columns have the width of the
+buffer's default face, and line numbers are not included in them.  The
+variable is buffer-local when set, and a change takes effect at the next
+redisplay.
+
+The rest of the window is blank.  It is at the outer edges of the display
+margins, but @code{window-margins} does not include it.  A mouse click
+there has the position of the text beside it, but does not follow a link.
+The X coordinate of such an event is negative, or not less than the width
+of the text area (@pxref{Click Events}).
+@end defvar
+
+@defvar text-area-center
+If this variable is non-@code{nil}, the blank columns are on both sides
+of the text area, otherwise they are all on its right.
+@end defvar
+
+@defvar text-area-border
+This variable specifies where a line separates the text area from the
+blank columns.  The default is @code{right}, a line on the right of the
+text area.  The value @code{both} means that there is also one on the
+left if @code{text-area-center} is non-@code{nil}, and @code{nil} means
+no line, except for that of @code{display-fill-column-indicator-mode} if
+it is at the right edge.  The line consists of the character that is the
+value of @code{display-fill-column-indicator-character}, in the
+@code{fill-column-indicator} face.  If that value is @code{nil}, there is
+no line; @code{text-area-width-mode} sets it.
+@end defvar
+
+@defun window-text-area-padding &optional window
+This function returns the number of blank columns on the left and on the
+right of the text area of @var{window} as a cons cell of the form
+@w{@code{(@var{left} . @var{right})}}.  They are as wide as the default
+character of the window's frame.  If @var{window} is @code{nil}, the
+selected window is used.
+@end defun
+
 @node Images
 @section Images
 @cindex images in buffers

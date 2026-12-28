@@ -3751,6 +3751,11 @@ Offer NUMBER as default value, if it is a natural number."
         bidi-display-reordering
         bidi-inhibit-bpa))
 
+;; Update all windows when the default value changes.
+(add-variable-watcher 'text-area-border
+                      (lambda (_symbol _value _operation where)
+                        (force-window-update where)))
+
 (defun frame-hide-title-bar-when-maximized (frame)
   "Hide the title bar if FRAME is maximized.
 If FRAME isn't maximized, show the title bar."

@@ -294,6 +294,7 @@ If required, account for screen estate taken by `display-line-numbers'."
     (- n
        (if (eq (posn-area event) 'header-line)
            (+ (or (car (window-margins)) 0)
+              (car (window-text-area-padding))
               (fringe-columns 'left)
               (scroll-bar-columns 'left))
          0))))
@@ -317,6 +318,7 @@ START-EVENT is the mouse click event."
           (setq lm (window-margins)
                 rm (or (cdr lm) 0)
                 lm (or (car lm) 0))
+          (setq col (max 0 (- col (car (window-text-area-padding)))))
           (message "Left margin set to %d (was %d)" col lm)
           (set-window-margins nil col rm))))))
 
@@ -339,7 +341,7 @@ START-EVENT is the mouse click event."
           (setq lm  (window-margins)
                 rm  (or (cdr lm) 0)
                 lm  (or (car lm) 0)
-                col (- w col 1))
+                col (max 0 (- w col 1 (cdr (window-text-area-padding)))))
           (message "Right margin set to %d (was %d)" col rm)
           (set-window-margins nil lm col))))))
 

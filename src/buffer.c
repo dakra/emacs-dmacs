@@ -384,6 +384,21 @@ bset_selective_display_ellipses (struct buffer *b, Lisp_Object val)
   b->selective_display_ellipses_ = val;
 }
 static void
+bset_text_area_center (struct buffer *b, Lisp_Object val)
+{
+  b->text_area_center_ = val;
+}
+static void
+bset_text_area_width (struct buffer *b, Lisp_Object val)
+{
+  b->text_area_width_ = val;
+}
+static void
+bset_text_area_width_mode (struct buffer *b, Lisp_Object val)
+{
+  b->text_area_width_mode_ = val;
+}
+static void
 bset_vertical_scroll_bar_type (struct buffer *b, Lisp_Object val)
 {
   b->vertical_scroll_bar_type_ = val;
@@ -4910,6 +4925,9 @@ init_buffer_once (void)
   buffer_permanent_local_flags[idx++] = 1;
   XSETFASTINT (BVAR (&buffer_local_flags, left_margin_cols), idx); ++idx;
   XSETFASTINT (BVAR (&buffer_local_flags, right_margin_cols), idx); ++idx;
+  XSETFASTINT (BVAR (&buffer_local_flags, text_area_width_mode), idx); ++idx;
+  XSETFASTINT (BVAR (&buffer_local_flags, text_area_width), idx); ++idx;
+  XSETFASTINT (BVAR (&buffer_local_flags, text_area_center), idx); ++idx;
   XSETFASTINT (BVAR (&buffer_local_flags, left_fringe_width), idx); ++idx;
   XSETFASTINT (BVAR (&buffer_local_flags, right_fringe_width), idx); ++idx;
   XSETFASTINT (BVAR (&buffer_local_flags, fringes_outside_margins), idx); ++idx;
@@ -5013,6 +5031,9 @@ init_buffer_once (void)
   XSETFASTINT (BVAR (&buffer_defaults, display_count), 0);
   XSETFASTINT (BVAR (&buffer_defaults, left_margin_cols), 0);
   XSETFASTINT (BVAR (&buffer_defaults, right_margin_cols), 0);
+  bset_text_area_width_mode (&buffer_defaults, Qnil);
+  bset_text_area_width (&buffer_defaults, Qt);
+  bset_text_area_center (&buffer_defaults, Qnil);
   bset_left_fringe_width (&buffer_defaults, Qnil);
   bset_right_fringe_width (&buffer_defaults, Qnil);
   bset_fringes_outside_margins (&buffer_defaults, Qnil);
@@ -5650,6 +5671,29 @@ A value of nil means no marginal area.
 
 Setting this variable does not take effect until a new buffer is displayed
 in a window.  To make the change take effect, call `set-window-buffer'.  */);
+
+  DEFVAR_PER_BUFFER ("text-area-width-mode", text_area_width_mode, Qnil,
+		     doc: /* Non-nil if Text-Area-Width mode is enabled.
+Use the command `text-area-width-mode' to change this variable.  */);
+
+  DEFVAR_PER_BUFFER ("text-area-width", text_area_width, Qnil,
+		     doc: /* Maximum width of the text area in `text-area-width-mode'.
+If the value is a positive integer, the text area of a window displaying
+the buffer is that many columns wide, and the rest of the window stays
+blank.  Continuation lines wrap at that width.  A value of t means to use
+the value of `fill-column'.
+
+The columns have the width of the default face of the buffer.  If its
+font is smaller than that of the frame, there can be room for one more
+character.  Line numbers are not included.  A window that is not wide
+enough uses all of its width for the text area.
+
+The blank columns are at the outer edges of the window's margins, see
+`window-text-area-padding'.  See also `text-area-center'.  */);
+
+  DEFVAR_PER_BUFFER ("text-area-center", text_area_center, Qnil,
+		     doc: /* Non-nil means to center the text area in `text-area-width-mode'.
+A value of nil means that the text area starts at the left of the window.  */);
 
   DEFVAR_PER_BUFFER ("left-fringe-width", left_fringe_width,
 		     Qintegerp,

@@ -98,6 +98,20 @@
 	     (ctl-arrow display boolean)
 	     (truncate-lines display boolean)
 	     (word-wrap display boolean)
+	     (text-area-width
+	      display
+	      (choice (const :tag "Value of `fill-column'" t)
+		      (integer :tag "Number of columns"))
+	      "32.1"
+	      :safe ,(lambda (value) (or (eq value t) (natnump value))))
+	     (text-area-center display boolean "32.1" :safe booleanp)
+	     (text-area-border
+	      display
+	      (choice (const :tag "None" nil)
+		      (const :tag "Right edge" right)
+		      (const :tag "Both edges" both))
+	      "32.1"
+	      :safe ,(lambda (value) (memq value '(nil right both))))
              (word-wrap-by-category
               display boolean "28.1"
               :set ,(lambda (symbol value)

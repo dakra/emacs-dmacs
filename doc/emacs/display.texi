@@ -2267,6 +2267,23 @@ the @code{word-wrap-whitespace-characters} user option.  There's also
 a globalized version of that mode called
 @code{global-word-wrap-whitespace-mode}.
 
+@cindex mode, text-area-width
+@findex text-area-width-mode
+@vindex text-area-width
+@vindex text-area-center
+@vindex text-area-border
+  Long lines are easier to read if they do not use the full width of a
+wide window.  The minor mode @code{text-area-width-mode} limits the
+text to the first @code{fill-column} columns of the window
+(@pxref{Fill Commands}), so that lines wrap there.  To use another
+number of columns, set the variable @code{text-area-width}.  If
+@code{text-area-center} is non-@code{nil}, the text is in the middle of
+the window.
+
+  A line marks the right edge of the text.  If you set
+@code{text-area-border} to @code{both}, centered text has such a line on
+the left as well, and if you set it to @code{nil}, there is none.
+
 @vindex word-wrap-by-category
 @findex modify-category-entry
 @findex char-category-set
