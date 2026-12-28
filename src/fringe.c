@@ -1311,6 +1311,7 @@ update_window_fringes (struct window *w, bool keep_current_p)
 		    || get_fringe_bitmap_data (right)->period != 0);
 
       if (row->y != cur->y
+	  || row->height != cur->height
 	  || row->visible_height != cur->visible_height
 	  || row->ends_at_zv_p != cur->ends_at_zv_p
 	  || left != cur->left_fringe_bitmap
