@@ -621,14 +621,41 @@ char_can_wrap_after (struct it *it)
 #undef NOT_AT_BOL
 #undef LINE_BREAKABLE
 
-/* If all the conditions needed to print the fill column indicator are
-   met, return the (nonnegative) column number, else return a negative
-   value.  */
+/* Return true if the column of the fill column indicator is the edge of
+   a text area whose width 'text-area-width' limits.  */
+static bool
+indicator_at_text_area_edge_p (struct it *it)
+{
+  Lisp_Object col = (EQ (Vdisplay_fill_column_indicator_column, Qt)
+		     ? BVAR (current_buffer, fill_column)
+		     : Vdisplay_fill_column_indicator_column);
+
+  return (display_fill_column_indicator
+	  && it->w->right_padding_cols > 0
+	  && FIXNUMP (col)
+	  && XFIXNUM (col) == text_area_columns (current_buffer));
+}
+
+/* Return true if there is a border at the right edge of the text area.
+   It is in the blank part of the marginal area, beside every row.  */
+static bool
+text_area_border_p (struct it *it)
+{
+  return (it->w->right_padding_cols > 0
+	  && CHARACTERP (Vdisplay_fill_column_indicator_character)
+	  && (!NILP (Vtext_area_border)
+	      || indicator_at_text_area_edge_p (it)));
+}
+
+/* If all the conditions needed to print the fill column indicator in
+   the text area are met, return the (nonnegative) column number, else
+   return a negative value.  */
 static int
 fill_column_indicator_column (struct it *it, int char_width)
 {
   if (display_fill_column_indicator
       && !it->w->pseudo_window_p
+      && !indicator_at_text_area_edge_p (it)
       && it->continuation_lines_width == 0
       && CHARACTERP (Vdisplay_fill_column_indicator_character))
     {
@@ -2931,6 +2958,9 @@ remember_mouse_glyph (struct frame *f, int gx, int gy, NativeRectangle *rect)
       goto text_glyph_row_found;
 
     case ON_TEXT:
+      /* The mouse is in the blank part of the left marginal area.  */
+      if (x < 0)
+	goto virtual_glyph;
       area = TEXT_AREA;
 
     text_glyph:
@@ -14159,6 +14189,26 @@ clear_garbaged_frames (void)
 }
 
 
+/* Give the text areas on all frames that are redisplayed the widths that
+   'text-area-width' asks for.  Return true if this changes a window.  */
+
+static bool
+update_text_areas_of_frames (void)
+{
+  bool changed = false;
+  Lisp_Object tail, frame;
+
+  FOR_EACH_FRAME (tail, frame)
+    {
+      struct frame *f = XFRAME (frame);
+      if (frame_redisplay_p (f))
+	changed |= update_text_areas (XWINDOW (f->root_window));
+    }
+
+  return changed;
+}
+
+
 /* Redisplay the echo area of the selected frame.  If UPDATE_FRAME_P, update
    selected_frame.  */
 
@@ -17852,6 +17902,12 @@ redisplay_internal (void)
   enum {MAX_GARBAGED_FRAME_RETRIES = 2 };
   int garbaged_frame_retries = 0;
 
+  /* Limit the number of retries for when the line numbers get wider or
+     narrower, which changes the text area if 'text-area-width' limits
+     it, which can change the line numbers in the window.  */
+  enum { MAX_TEXT_AREA_RETRIES = 3 };
+  int text_area_retries = 0;
+
   /* False means that only the selected_window needs to be updated.
      True means that other windows may need to be updated as well,
      so we need to consult `needs_no_update` for all windows.  */
@@ -17989,6 +18045,8 @@ redisplay_internal (void)
   /* Notice any pending interrupt request to change frame size.  */
   do_pending_window_change (true);
 
+  update_text_areas_of_frames ();
+
   /* Clear frames marked as garbaged.  */
   bool current_matrices_cleared = clear_garbaged_frames ();
 
@@ -18066,6 +18124,11 @@ redisplay_internal (void)
 
   if (!NILP (Vrun_hooks))
     run_window_change_functions ();
+
+  /* The hooks that ran since the first call can have changed what the
+     width of a text area depends on.  */
+  if (update_text_areas_of_frames ())
+    current_matrices_cleared |= clear_garbaged_frames ();
 
   if (windows_or_buffers_changed && !update_mode_lines)
     /* Code that sets windows_or_buffers_changed doesn't distinguish whether
@@ -18467,6 +18530,14 @@ redisplay_internal (void)
 		      goto retry_frame;
 		    }
 
+		  /* The width of the line numbers is known only now.  */
+		  if (text_area_retries < MAX_TEXT_AREA_RETRIES
+		      && update_text_areas_of_frames ())
+		    {
+		      text_area_retries++;
+		      goto retry;
+		    }
+
 		  /* See if we have to hscroll.  */
 		  if (!f->already_hscrolled_p)
 		    {
@@ -18620,6 +18691,14 @@ redisplay_internal (void)
 
       if (frame_redisplay_p (sf))
 	{
+	  /* The width of the line numbers is known only now.  */
+	  if (text_area_retries < MAX_TEXT_AREA_RETRIES
+	      && update_text_areas_of_frames ())
+	    {
+	      text_area_retries++;
+	      goto retry;
+	    }
+
           if (hscroll_retries <= MAX_HSCROLL_RETRIES
               && hscroll_windows (selected_window))
             {
@@ -25311,7 +25390,8 @@ extend_face_to_end_of_line (struct it *it)
 		  < WINDOW_LEFT_MARGIN_COLS (it->w)))
 	    {
 	      int used = it->glyph_row->used[LEFT_MARGIN_AREA];
-	      int remaining_pixels = WINDOW_LEFT_MARGIN_WIDTH (it->w);
+	      int remaining_pixels = (WINDOW_LEFT_MARGIN_WIDTH (it->w)
+				      - WINDOW_LEFT_PADDING_WIDTH (it->w));
 
 	      /* Subtract width of existing glyphs.  */
 	      struct glyph *g = it->glyph_row->glyphs[LEFT_MARGIN_AREA];
@@ -25349,7 +25429,8 @@ extend_face_to_end_of_line (struct it *it)
 		  < WINDOW_RIGHT_MARGIN_COLS (it->w)))
 	    {
 	      int used = it->glyph_row->used[RIGHT_MARGIN_AREA];
-	      int remaining_pixels = WINDOW_RIGHT_MARGIN_WIDTH (it->w);
+	      int remaining_pixels = (WINDOW_RIGHT_MARGIN_WIDTH (it->w)
+				      - WINDOW_RIGHT_PADDING_WIDTH (it->w));
 
 	      /* Subtract width of existing glyphs.  */
 	      struct glyph *g = it->glyph_row->glyphs[RIGHT_MARGIN_AREA];
@@ -25566,7 +25647,8 @@ extend_face_to_end_of_line (struct it *it)
 	  it->area = LEFT_MARGIN_AREA;
 	  it->face_id = margin_fill_face_id;
 	  while (it->glyph_row->used[LEFT_MARGIN_AREA]
-		 < WINDOW_LEFT_MARGIN_WIDTH (it->w)
+		 < (WINDOW_LEFT_MARGIN_WIDTH (it->w)
+		    - WINDOW_LEFT_PADDING_WIDTH (it->w))
 		 && g < it->glyph_row->glyphs[TEXT_AREA])
 	    {
 	      PRODUCE_GLYPHS (it);
@@ -25639,7 +25721,8 @@ extend_face_to_end_of_line (struct it *it)
 	  it->area = RIGHT_MARGIN_AREA;
 	  it->face_id = margin_fill_face_id;
 	  while (it->glyph_row->used[RIGHT_MARGIN_AREA]
-		 < WINDOW_RIGHT_MARGIN_WIDTH (it->w)
+		 < (WINDOW_RIGHT_MARGIN_WIDTH (it->w)
+		    - WINDOW_RIGHT_PADDING_WIDTH (it->w))
 		 && g < it->glyph_row->glyphs[LAST_AREA])
 	    {
 	      PRODUCE_GLYPHS (it);
@@ -26861,6 +26944,169 @@ row_text_area_empty (struct glyph_row *row)
   return true;
 }
 
+/* Append blank glyphs of WIDTH pixels in total to IT->area of
+   IT->glyph_row.  */
+static void
+append_blank_glyphs (struct it *it, int width)
+{
+  if (width <= 0)
+    return;
+
+#ifdef HAVE_WINDOW_SYSTEM
+  if (FRAME_WINDOW_P (it->f))
+    {
+      /* The height of an empty row is not known yet.  */
+      append_stretch_glyph (it, Qnil, width,
+			    it->max_ascent + it->max_descent, it->max_ascent);
+      return;
+    }
+#endif
+
+  it->c = it->char_to_display = ' ';
+  while (width-- > 0)
+    PRODUCE_GLYPHS (it);
+}
+
+/* Return the sum of the pixel widths of the glyphs in AREA of ROW.  */
+static int
+row_area_width (struct glyph_row *row, enum glyph_row_area area)
+{
+  int width = 0;
+  for (int i = 0; i < row->used[area]; i++)
+    width += row->glyphs[area][i].pixel_width;
+  return width;
+}
+
+/* Remove the glyphs from the marginal areas of IT->glyph_row that start
+   in the blank parts of these areas.  */
+static void
+trim_margin_glyphs (struct it *it)
+{
+  struct window *w = it->w;
+  struct glyph_row *row = it->glyph_row;
+
+  for (int left = 0; left < 2; left++)
+    {
+      enum glyph_row_area area = left ? LEFT_MARGIN_AREA : RIGHT_MARGIN_AREA;
+      int padding = (left ? WINDOW_LEFT_PADDING_WIDTH (w)
+		     : WINDOW_RIGHT_PADDING_WIDTH (w));
+      int margin = (left ? WINDOW_LEFT_MARGIN_WIDTH (w)
+		    : WINDOW_RIGHT_MARGIN_WIDTH (w)) - padding;
+      if (padding > 0)
+	{
+	  struct glyph *glyph = row->glyphs[area];
+	  int n = 0;
+	  for (int x = 0; n < row->used[area]; n++)
+	    {
+	      if (x >= margin && !CHAR_GLYPH_PADDING_P (glyph[n]))
+		break;
+	      x += glyph[n].pixel_width;
+	    }
+	  row->used[area] = n;
+	}
+    }
+}
+
+/* Fill the blank parts of the marginal areas of IT->glyph_row, which are
+   there if 'text-area-width' limits the text area.  They come before the
+   glyphs that are already in the left marginal area, and after those in
+   the right one.  Also put the borders of the text area there.  */
+static void
+produce_text_area_padding (struct it *it)
+{
+  struct window *w = it->w;
+  struct frame *f = it->f;
+  struct glyph_row *row = it->glyph_row;
+
+  if (w->left_padding_cols == 0 && w->right_padding_cols == 0)
+    return;
+
+  /* Don't quit while merging faces, see extend_face_to_end_of_line.  */
+  specpdl_ref count = SPECPDL_INDEX ();
+  specbind (Qinhibit_quit, Qt);
+
+  struct it tem_it = *it;
+  tem_it.what = IT_CHARACTER;
+  tem_it.object = Qnil;
+  clear_position (&tem_it);
+  tem_it.len = 1;
+  tem_it.avoid_cursor_p = true;
+  tem_it.voffset = 0;
+  tem_it.face_box_p = false;
+  tem_it.start_of_box_run_p = tem_it.end_of_box_run_p = false;
+
+  int margin_face_id = lookup_basic_face (w, f, MARGIN_FACE_ID);
+  int border_face_id = margin_face_id;
+  int border_width = 0;
+  if (text_area_border_p (it))
+    {
+      int c = XFIXNAT (Vdisplay_fill_column_indicator_character);
+      border_face_id = merge_faces (w, Qfill_column_indicator, 0,
+				    margin_face_id);
+#ifdef HAVE_WINDOW_SYSTEM
+      if (FRAME_WINDOW_P (f))
+	border_face_id = FACE_FOR_CHAR (f, FACE_FROM_ID (f, border_face_id),
+					c, -1, Qnil);
+#endif
+      tem_it.c = tem_it.char_to_display = c;
+      tem_it.face_id = border_face_id;
+      tem_it.glyph_row = NULL;
+      PRODUCE_GLYPHS (&tem_it);
+      tem_it.glyph_row = row;
+      border_width = tem_it.pixel_width;
+    }
+  struct it border_it = tem_it;
+  tem_it.face_id = margin_face_id;
+
+  if (w->right_padding_cols > 0)
+    {
+      int used = row_area_width (row, RIGHT_MARGIN_AREA);
+      int width = WINDOW_RIGHT_MARGIN_WIDTH (w);
+      int margin = width - WINDOW_RIGHT_PADDING_WIDTH (w);
+
+      tem_it.area = border_it.area = RIGHT_MARGIN_AREA;
+      append_blank_glyphs (&tem_it, margin - used);
+      if (border_width > 0 && used <= margin)
+	{
+	  PRODUCE_GLYPHS (&border_it);
+	  margin += border_width;
+	}
+      append_blank_glyphs (&tem_it, width - max (margin, used));
+    }
+
+  if (w->left_padding_cols > 0)
+    {
+      struct glyph *glyphs = row->glyphs[LEFT_MARGIN_AREA];
+      int n = row->used[LEFT_MARGIN_AREA];
+      int used = row_area_width (row, LEFT_MARGIN_AREA);
+      int width = WINDOW_LEFT_MARGIN_WIDTH (w);
+      int margin = width - WINDOW_LEFT_PADDING_WIDTH (w);
+      bool border = (border_width > 0 && EQ (Vtext_area_border, Qboth)
+		     && used <= margin);
+
+      tem_it.area = border_it.area = LEFT_MARGIN_AREA;
+      append_blank_glyphs (&tem_it, (width - max (margin, used)
+				     - (border ? border_width : 0)));
+      if (border)
+	PRODUCE_GLYPHS (&border_it);
+
+      /* Move the new glyphs in front of the old ones.  */
+      int added = row->used[LEFT_MARGIN_AREA] - n;
+      if (n > 0 && added > 0)
+	{
+	  USE_SAFE_ALLOCA;
+	  struct glyph *old;
+	  SAFE_NALLOCA (old, 1, n);
+	  memcpy (old, glyphs, n * sizeof *old);
+	  memmove (glyphs, glyphs + n, added * sizeof *glyphs);
+	  memcpy (glyphs + added, old, n * sizeof *old);
+	  SAFE_FREE ();
+	}
+    }
+
+  unbind_to (count, Qnil);
+}
+
 /* Construct the glyph row IT->glyph_row in the desired matrix of
    IT->w from text at the current position of IT.  See dispextern.h
    for an overview of struct it.  Value is true if
@@ -27794,6 +28040,8 @@ display_line (struct it *it, int cursor_vpos)
       find_row_edges (it, row, min_pos, min_bpos, max_pos, max_bpos);
     }
 
+  trim_margin_glyphs (it);
+
   /* If the start of this line is the overlay arrow-position, then
      mark this glyph row as the one containing the overlay arrow.
      This is clearly a mess with variable size fonts.  It would be
@@ -27869,6 +28117,8 @@ display_line (struct it *it, int cursor_vpos)
   /* Highlight trailing whitespace.  */
   if (!NILP (Vshow_trailing_whitespace))
     highlight_trailing_whitespace (it);
+
+  produce_text_area_padding (it);
 
   /* Compute pixel dimensions of this line.  */
   compute_line_metrics (it);
@@ -40489,10 +40739,26 @@ See Info node `Displaying Boundaries' for details.  */);
     doc: /* Character to draw the indicator when `display-fill-column-indicator' is non-nil.
 A good candidate is U+2502, and an alternative is (ascii 124) if the
 font of `fill-column-indicator' face does not support Unicode characters.
+The lines that `text-area-border' specifies consist of it as well.
 See Info node `Displaying Boundaries' for details.  */);
   Vdisplay_fill_column_indicator_character = Qnil;
   DEFSYM (Qdisplay_fill_column_indicator_character, "display-fill-column-indicator-character");
   Fmake_variable_buffer_local (Qdisplay_fill_column_indicator_character);
+
+  DEFVAR_LISP ("text-area-border", Vtext_area_border,
+    doc: /* Where to draw a line beside a text area with a limited width.
+This has an effect if `text-area-width' leaves a part of the window blank.
+The value `right' means to draw a line along the right edge of the text
+area.  `both' means to draw one along the left edge as well if
+`text-area-center' is non-nil.  A value of nil means no line, except for
+that of `display-fill-column-indicator-mode' if it is at the right edge.
+
+The line consists of `display-fill-column-indicator-character', in the
+face `fill-column-indicator'.  There is no line if that variable is nil;
+`text-area-width-mode' gives it a value.  */);
+  Vtext_area_border = Qright;
+  DEFSYM (Qtext_area_border, "text-area-border");
+  Fmake_variable_buffer_local (Qtext_area_border);
 
   DEFVAR_INT ("display-line-numbers-major-tick", display_line_numbers_major_tick,
     doc: /* If an integer N > 0, highlight line number of every Nth line.

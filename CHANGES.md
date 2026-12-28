@@ -445,6 +445,14 @@ branch `dmacs`.
 - **Show a line prefix in the face of the text after it**:
   a `line-prefix` that is a space or an image does not get the background of
   the line above.
+- **Limit the width of the text area**: `text-area-width-mode` wraps long
+  lines at `fill-column`, or at the number of columns in `text-area-width`,
+  and `text-area-center` puts the text in the middle of the window.  The
+  limit counts characters of the buffer's font, also after `C-x C-+`, and
+  line numbers do not count.  The display margins of other packages keep
+  their width, and clicks beside the text work.  A line runs along the right
+  edge of the text, also beside wrapped lines and below the end of the
+  buffer; `text-area-border` removes it or adds one on the left.
 
 ## Crashes and hangs
 

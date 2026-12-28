@@ -2677,7 +2677,7 @@ unwanted effects."
        :box nil :inverse-video nil :stipple nil))
   "Face for displaying fill column indicator.
 This face is used when `display-fill-column-indicator-mode' is
-non-nil."
+non-nil, and for the lines that `text-area-border' specifies."
   :version "27.1"
   :group 'basic-faces
   :group 'display-fill-column-indicator)

@@ -381,7 +381,8 @@ the symbol `mode-line-format-right-align' is processed by
 		  `(space :align-to (,(- (window-pixel-width)
                                          (window-scroll-bar-width)
                                          (window-right-divider-width)
-                                         (* (or (car (window-margins)) 0)
+                                         (* (+ (or (car (window-margins)) 0)
+                                               (car (window-text-area-padding)))
                                             (frame-char-width))
                                          (car (window-fringes))
                                          ;; Manually account for value of
@@ -389,7 +390,8 @@ the symbol `mode-line-format-right-align' is processed by
                                          ;; when display is non-graphical
                                          (pcase mode-line-right-align-edge
                                            ('right-margin
-                                            (or (cdr (window-margins)) 0))
+                                            (+ (or (cdr (window-margins)) 0)
+                                               (cdr (window-text-area-padding))))
                                            ('right-fringe
                                             ;; what here?
                                             (or (cadr (window-fringes)) 0))
