@@ -59,4 +59,31 @@
       (put-text-property (point-min) (point-max) 'fontified t))
     (jit-lock-fontify-now (point-min) (point-max))))
 
+(ert-deftest jit-lock-chunk-end-invisible-text ()
+  "A chunk ends at the first line that starts in invisible text."
+  (dolist (hide (list (lambda (beg end)
+                        (overlay-put (make-overlay beg end) 'invisible t))
+                      (lambda (beg end)
+                        (put-text-property beg end 'invisible t))))
+    (with-temp-buffer
+      (insert "* One\nfirst\n* Two\n")
+      (let ((fold (1- (point))))
+        (insert (make-string 3000 ?a) "\n" (make-string 3000 ?b))
+        (funcall hide fold (point))
+        (insert "\n* Three\n")
+        (should (= (jit-lock--chunk-end (point-min)) (1+ fold)))
+        ;; From the newline that starts the invisible text.
+        (should (= (jit-lock--chunk-end fold) (1+ fold)))))))
+
+(ert-deftest jit-lock-chunk-end-invisible-markup ()
+  "Invisible text inside of lines does not end a chunk."
+  (with-temp-buffer
+    (dotimes (_ 200)
+      (insert "some " (propertize "*" 'invisible t) "bold"
+              (propertize "*" 'invisible t) " text\n"))
+    (should (= (jit-lock--chunk-end (point-min))
+               (+ (point-min) jit-lock-chunk-size)))
+    (let ((jit-lock-chunk-size 100000))
+      (should (= (jit-lock--chunk-end (point-min)) (point-max))))))
+
 ;;; jit-lock-tests.el ends here
