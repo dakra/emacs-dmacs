@@ -309,7 +309,9 @@ free_glyph_matrix (struct glyph_matrix *matrix)
 /* Return the number of glyphs to reserve for a marginal area of
    window W.  TOTAL_GLYPHS is the number of glyphs in a complete
    display line of window W.  MARGIN gives the width of the marginal
-   area in canonical character units.  */
+   area in canonical character units.  If both margins together leave
+   no room for text, as in a window that became narrower, they get
+   smaller in proportion.  */
 
 static int
 margin_glyphs_to_reserve (struct window *w, int total_glyphs, int margin)
@@ -317,8 +319,11 @@ margin_glyphs_to_reserve (struct window *w, int total_glyphs, int margin)
   if (margin > 0)
     {
       int width = w->total_cols;
-      double d = max (0, margin);
-      d = min (width / 2 - 1, d);
+      int margins = WINDOW_MARGINS_COLS (w);
+      int available = max (1, width - MIN_SAFE_WINDOW_WIDTH);
+      double d = margin;
+      if (margins > available)
+	d = d * available / margins;
       /* Since MARGIN is positive, we cannot possibly have less than
 	 one glyph for the marginal area.  */
       return max (1, (int) ((double) total_glyphs / width * d));
@@ -3967,7 +3972,7 @@ abs_cursor_pos (struct frame *f, int *x, int *y)
       int wx = window_to_frame_hpos (w, w->cursor.hpos);
       int wy = window_to_frame_vpos (w, w->cursor.vpos);
 
-      wx += max (0, w->left_margin_cols);
+      wx += w->current_matrix->left_margin_glyphs;
 
       root_xy (f, wx, wy, x, y);
       return true;
@@ -5798,7 +5803,7 @@ tty_set_cursor (struct frame *f)
 	  int x = window_to_frame_hpos (w, w->cursor.hpos);
 	  int y = window_to_frame_vpos (w, w->cursor.vpos);
 
-	  x += max (0, w->left_margin_cols);
+	  x += w->current_matrix->left_margin_glyphs;
 	  cursor_to (f, y, x);
 	}
     }
