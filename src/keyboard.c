@@ -6068,6 +6068,12 @@ make_lispy_position (struct frame *f, Lisp_Object x, Lisp_Object y,
 	    : 0;
 	  int y2 = wy;
 
+	  /* A click beside a text area whose width 'text-area-width' limits
+	     is on the character at the edge.  */
+	  if (part == ON_TEXT
+	      && (w->left_padding_cols > 0 || w->right_padding_cols > 0))
+	    x2 = clip_to_bounds (0, x2, window_box_width (w, TEXT_AREA));
+
 	  string2 = buffer_posn_from_coords (w, &x2, &y2, &p,
 					     &object2, &dx2, &dy2,
 					     &width2, &height2);

@@ -95,8 +95,9 @@ See Info node `Displaying Boundaries' for details."
                   ?|)))
         (if display-fill-column-indicator-warning
             (add-hook 'post-command-hook #'fill-indicator--set-warning nil t)))
-    (if display-fill-column-indicator-warning
-        (remove-hook 'post-command-hook #'fill-indicator--set-warning t))
+    (when display-fill-column-indicator-warning
+      (remove-hook 'post-command-hook #'fill-indicator--set-warning t)
+      (face-remap-reset-base 'fill-column-indicator))
     (setq display-fill-column-indicator nil)))
 
 (defun display-fill-column-indicator--turn-on ()

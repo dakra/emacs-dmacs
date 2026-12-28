@@ -1855,6 +1855,9 @@ adjust_frame_glyphs (struct frame *f)
      glyph matrices are not processed while we are changing them.  */
   block_input ();
 
+  if (WINDOWP (f->root_window))
+    adjust_text_area_padding (XWINDOW (f->root_window));
+
   if (FRAME_WINDOW_P (f))
     adjust_frame_glyphs_for_window_redisplay (f);
   else

@@ -30,6 +30,8 @@ Replacing with a Perl-compatible regexp, with a preview while you type:
   [Regexps](#regexps).
 - **A preview in `query-replace`**: `M-%` shows the result while you type,
   see [Search and replace](#search-and-replace).
+- **Text that wraps at a column** instead of the window edge, also centered:
+  `M-x text-area-width-mode`, see [Narrow text](#narrow-text).
 - **More than 100 fixes and speed-ups** in Emacs itself, over 20 of them for
   crashes and freezes and over 25 for wrong display.  For example, GNU
   Emacs can crash on a folded line in a buffer with non-ASCII text, show
@@ -423,6 +425,25 @@ search and replace; `M-s` does the same, however the prompt was opened:
 
 `(setopt query-replace-live nil)` brings back a prompt for each of the two,
 and `query-replace-show-preview` says what the preview looks like.
+
+## Narrow text
+
+`text-area-width-mode` limits the text of a buffer to `fill-column` columns and
+the rest of the window stays empty.  With `visual-line-mode`, long lines wrap
+between words there.  The width follows the size of the text and leaves line
+numbers out.  A line marks the right edge of the text, unless
+`text-area-border` is `nil`.  For all text modes, 80 columns wide and centered,
+with a line on both sides:
+
+```elisp
+(setq-default text-area-center t
+              text-area-border 'both)
+(add-hook 'text-mode-hook
+          (lambda ()
+            (setq text-area-width 80)     ; without this line: `fill-column'
+            (visual-line-mode)
+            (text-area-width-mode)))
+```
 
 ## Regexps
 
