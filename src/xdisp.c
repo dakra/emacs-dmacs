@@ -7525,6 +7525,7 @@ pop_it (struct it *it)
       it->object = p->u.xwidget.object;
       break;
     case GET_FROM_STRETCH:
+      restore_face_box_flags (it, prev_face_id);
       it->object = p->u.stretch.object;
       break;
     case GET_FROM_BUFFER:
@@ -25543,6 +25544,7 @@ push_prefix_prop (struct it *it, Lisp_Object prop, int from_buffer)
   eassert (it->method == GET_FROM_BUFFER
 	   || it->method == GET_FROM_DISPLAY_VECTOR
 	   || it->method == GET_FROM_STRING
+	   || it->method == GET_FROM_STRETCH
 	   || it->method == GET_FROM_IMAGE);
 
   /* We want the string to inherit the paragraph direction of the parent
@@ -25668,9 +25670,10 @@ get_line_prefix_it_property (struct it *it, Lisp_Object prop,
 
   *from_buffer = BUFFERP (it->object);
 
-  /* If we are looking at a display or overlay string, check also the
-     underlying buffer text.  */
-  if (NILP (prefix) && it->sp > 0 && STRINGP (it->object))
+  /* If we are looking at a display or overlay string, or at a space
+     from a display property, check also the underlying buffer text.  */
+  if (NILP (prefix) && it->sp > 0
+      && (STRINGP (it->object) || it->method == GET_FROM_STRETCH))
     {
       *from_buffer = true;
       return Fget_char_property (make_fixnum (IT_CHARPOS (*it)), prop,
