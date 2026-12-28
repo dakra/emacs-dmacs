@@ -315,6 +315,12 @@ struct window
        as the window shows its buffer.  */
     ptrdiff_t base_line_pos;
 
+    /* The value of BEGV from which base_line_number was counted.  */
+    ptrdiff_t base_line_begv;
+
+    /* A value of MODIFF for which base_line_number is right.  */
+    modiff_count base_line_modiff;
+
     /* The column number currently displayed in this window's mode
        line, or -1 if column numbers are not being displayed.  */
     ptrdiff_t column_number_displayed;

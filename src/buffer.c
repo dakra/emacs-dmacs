@@ -2706,6 +2706,9 @@ results, see Info node `(elisp)Swapping Text'.  */)
     while (NILP (Fmemq (w, ws)))
       {
 	ws = Fcons (w, ws);
+	if (BASE_EQ (XWINDOW (w)->contents, buf1)
+	    || BASE_EQ (XWINDOW (w)->contents, buf2))
+	  XWINDOW (w)->base_line_number = 0;
 	if (MARKERP (XWINDOW (w)->pointm)
 	    && (BASE_EQ (XWINDOW (w)->contents, buf1)
 		|| BASE_EQ (XWINDOW (w)->contents, buf2)))
@@ -2998,9 +3001,19 @@ current buffer is cleared.  */)
 
   current_buffer->prevent_redisplay_optimizations_p = 1;
 
-  /* If buffer is shown in a window, let redisplay consider other windows.  */
+  /* If buffer is shown in a window, let redisplay consider other windows.
+     The character positions of their base lines are not right any more.  */
   if (buffer_window_count (current_buffer))
-    windows_or_buffers_changed = 10;
+    {
+      windows_or_buffers_changed = 10;
+      for (Lisp_Object ws = Fwindow_list_1 (Qnil, Qt, Qt); CONSP (ws);
+	   ws = XCDR (ws))
+	{
+	  struct window *w = XWINDOW (XCAR (ws));
+	  if (XBUFFER (w->contents)->text == current_buffer->text)
+	    w->base_line_number = 0;
+	}
+    }
 
   /* Copy this buffer's new multibyte status
      into all of its indirect buffers.  */
