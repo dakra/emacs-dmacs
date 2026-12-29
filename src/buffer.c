@@ -394,6 +394,11 @@ bset_text_area_width (struct buffer *b, Lisp_Object val)
   b->text_area_width_ = val;
 }
 static void
+bset_current_line (struct buffer *b, Lisp_Object val)
+{
+  b->current_line_ = val;
+}
+static void
 bset_vertical_scroll_bar_type (struct buffer *b, Lisp_Object val)
 {
   b->vertical_scroll_bar_type_ = val;
@@ -3396,15 +3401,11 @@ compare_overlays (const void *v1, const void *v2)
     return XLI (s1->overlay) < XLI (s2->overlay) ? -1 : 1;
 }
 
-void
-make_sortvec_item (struct sortvec *item, Lisp_Object overlay)
+/* Set the priorities of ITEM from TEM, the value of a `priority'
+   property.  */
+static void
+set_sortvec_priority (struct sortvec *item, Lisp_Object tem)
 {
-  Lisp_Object tem;
-  /* This overlay is good and counts: put it into sortvec.  */
-  item->overlay = overlay;
-  item->beg = OVERLAY_START (overlay);
-  item->end = OVERLAY_END (overlay);
-  tem = Foverlay_get (overlay, Qpriority);
   if (NILP (tem))
     {
       item->priority = 0;
@@ -3423,6 +3424,30 @@ make_sortvec_item (struct sortvec *item, Lisp_Object overlay)
       item->spriority = FIXNUMP (cdr) ? XFIXNUM (cdr) : 0;
     }
 }
+
+void
+make_sortvec_item (struct sortvec *item, Lisp_Object overlay)
+{
+  /* This overlay is good and counts: put it into sortvec.  */
+  item->overlay = overlay;
+  item->beg = OVERLAY_START (overlay);
+  item->end = OVERLAY_END (overlay);
+  set_sortvec_priority (item, Foverlay_get (overlay, Qpriority));
+}
+
+/* Return true if OVERLAY takes precedence over an overlay from BEG to
+   END that has the priority PRIORITY.  */
+bool
+overlay_hides_range_p (Lisp_Object overlay, ptrdiff_t beg, ptrdiff_t end,
+		       Lisp_Object priority)
+{
+  struct sortvec item, range = { .overlay = Qnil, .beg = beg, .end = end };
+
+  make_sortvec_item (&item, overlay);
+  set_sortvec_priority (&range, priority);
+  return compare_overlays (&range, &item) < 0;
+}
+
 /* Sort an array of overlays by priority.  The array is modified in place.
    The return value is the new size; this may be smaller than the original
    size if some of the overlays were invalid or were window-specific.  */
@@ -4902,6 +4927,7 @@ init_buffer_once (void)
   XSETFASTINT (BVAR (&buffer_local_flags, right_margin_cols), idx); ++idx;
   XSETFASTINT (BVAR (&buffer_local_flags, text_area_width), idx); ++idx;
   XSETFASTINT (BVAR (&buffer_local_flags, text_area_center), idx); ++idx;
+  XSETFASTINT (BVAR (&buffer_local_flags, current_line), idx); ++idx;
   XSETFASTINT (BVAR (&buffer_local_flags, left_fringe_width), idx); ++idx;
   XSETFASTINT (BVAR (&buffer_local_flags, right_fringe_width), idx); ++idx;
   XSETFASTINT (BVAR (&buffer_local_flags, fringes_outside_margins), idx); ++idx;
@@ -5007,6 +5033,7 @@ init_buffer_once (void)
   XSETFASTINT (BVAR (&buffer_defaults, right_margin_cols), 0);
   bset_text_area_width (&buffer_defaults, Qnil);
   bset_text_area_center (&buffer_defaults, Qnil);
+  bset_current_line (&buffer_defaults, Qnil);
   bset_left_fringe_width (&buffer_defaults, Qnil);
   bset_right_fringe_width (&buffer_defaults, Qnil);
   bset_fringes_outside_margins (&buffer_defaults, Qnil);
@@ -5663,6 +5690,19 @@ The blank columns are at the outer edges of the window's margins, see
   DEFVAR_PER_BUFFER ("text-area-center", text_area_center, Qnil,
 		     doc: /* Non-nil means to center the text area if `text-area-width' limits it.
 A value of nil means that the text area starts at the left of the window.  */);
+
+  DEFVAR_PER_BUFFER ("redisplay--current-line", current_line, Qnil,
+		     doc: /* How redisplay highlights the line of point, or nil.
+A non-nil value is a list (FACE OTHER PRIORITY).  FACE is the face of the
+line in the selected window.  If OTHER is nil, other windows don't
+highlight a line, except `minibuffer-selected-window' while the selected
+window shows a buffer where this variable is nil, such as a minibuffer.
+If OTHER is t, they highlight the line of the buffer's point with FACE.
+Otherwise it is a face, and they highlight the line of their own point
+with it.  The face has the precedence over other faces that the face of
+an overlay with the priority PRIORITY would have.
+
+This is for `hl-line-mode' and `global-hl-line-mode'.  */);
 
   DEFVAR_PER_BUFFER ("left-fringe-width", left_fringe_width,
 		     Qintegerp,
