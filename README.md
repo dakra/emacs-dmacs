@@ -35,6 +35,8 @@ Replacing with a Perl-compatible regexp, with a preview while you type:
   [Minibuffer in a popup](#minibuffer-in-a-popup).
 - **Text that wraps at a column** instead of the window edge, also centered:
   `M-x text-area-width-mode`, see [Narrow text](#narrow-text).
+- **Indent guides** that redisplay draws, also on blank lines and with
+  tabs: `M-x indent-guides-mode`, see [Indent guides](#indent-guides).
 - **More than 100 fixes and speed-ups** in Emacs itself, over 20 of them for
   crashes and freezes and over 25 for wrong display.  For example, GNU
   Emacs can crash on a folded line in a buffer with non-ASCII text, show
@@ -466,6 +468,45 @@ with a line on both sides:
             (visual-line-mode)
             (text-area-width-mode)))
 ```
+
+## Indent guides
+
+`indent-guides-mode` shows a vertical line at each level of the indentation.
+The line at the level of point stands out, and in tree-sitter modes the lines
+outside of the function, statement or YAML block around point are dim.  Moving,
+typing and scrolling take about as long as without the mode.
+
+<img src="https://gist.githubusercontent.com/dakra/d27f0b0756f7968c8d5211d2f8acc844/raw/2782ea590b5dc8ccf57e34fcc4e6cce6074ce761/indent-guides.webp" width="800" alt="Vertical lines appear at the levels of the indentation in Python and YAML code, the line at the level of the cursor is brighter and those outside of its block are dim, and at the end each level has a color of its own">
+
+```elisp
+(add-hook 'prog-mode-hook #'indent-guides-mode)
+(add-hook 'yaml-ts-mode-hook #'indent-guides-mode)
+```
+
+Examples of what the init file can change:
+
+```elisp
+(setopt indent-guides-highlight 'block    ; only the block around point, or nil
+        indent-guides-scope-only t        ; hide what is dim
+        indent-guides-dashed nil)         ; solid lines
+;; What is dim: a color between the background and that of the other guides.
+(custom-set-faces
+ '(indent-guide-outside ((((type graphic)) :background "gray20")
+                         (t :foreground "gray30"))))
+;; One level for nested brackets, for languages without code in brackets.
+(add-hook 'python-base-mode-hook
+          (lambda ()
+            (setq-local indent-guides-flat-brackets '(?\( ?\[ ?\{))))
+(require 'indent-guides)                  ; nothing dim in YAML
+(add-to-list 'indent-guides-scope-nodes '(yaml))
+;; A color for each level.
+(setopt indent-guides-depth-faces '(error warning success link))
+```
+
+The mode finds the number of columns of a level in the variables of the major
+mode; the buffer-local variable `indent-guides` overrides it.  Without a
+background, the faces `indent-guide`, `indent-guide-current` and
+`indent-guide-outside` get their colors from the theme.
 
 ## Regexps
 

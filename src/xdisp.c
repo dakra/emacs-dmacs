@@ -18743,6 +18743,7 @@ redisplay_internal (void)
 	      *w->desired_matrix->method = 0;
 	      debug_method_add (w, "optimization 1");
 #endif
+	      update_indent_guides (w);
 #ifdef HAVE_WINDOW_SYSTEM
 	      update_window_fringes (w, false);
 #endif
@@ -18827,6 +18828,7 @@ redisplay_internal (void)
 		  *w->desired_matrix->method = 0;
 		  debug_method_add (w, "optimization 3");
 #endif
+		  update_indent_guides (w);
 		  goto update;
 		}
 	      else
@@ -22655,6 +22657,8 @@ redisplay_window (Lisp_Object window, bool just_this_one_p)
       w->base_line_pos = 0;
       w->base_line_number = 0;
     }
+
+  update_indent_guides (w);
 
  finish_menu_bars:
 
@@ -33935,6 +33939,9 @@ draw_glyphs (struct window *w, int x, struct glyph_row *row,
   for (s = head; s; s = s->next)
     FRAME_RIF (f)->draw_glyph_string (s);
 
+  if (row->indent_guides && area == TEXT_AREA && !overlaps)
+    draw_indent_guides (w, row, start, end, hl == DRAW_CURSOR);
+
   /* When focus a sole frame and move horizontally, this clears on_p
      causing a failure to erase prev cursor position. */
   if (area == TEXT_AREA
@@ -34058,6 +34065,7 @@ append_glyph (struct it *it)
       glyph->type = CHAR_GLYPH;
       glyph->avoid_cursor_p = it->avoid_cursor_p;
       glyph->secondary_cursor_p = false;
+      glyph->indent_guide_p = false;
       glyph->multibyte_p = it->multibyte_p;
       if (it->glyph_row->reversed_p && area == TEXT_AREA)
 	{
@@ -34143,6 +34151,7 @@ append_composite_glyph (struct it *it)
 	}
       glyph->avoid_cursor_p = it->avoid_cursor_p;
       glyph->secondary_cursor_p = false;
+      glyph->indent_guide_p = false;
       glyph->multibyte_p = it->multibyte_p;
       if (it->glyph_row->reversed_p && area == TEXT_AREA)
 	{
@@ -34352,6 +34361,7 @@ produce_image_glyph (struct it *it)
 	  glyph->type = IMAGE_GLYPH;
 	  glyph->avoid_cursor_p = it->avoid_cursor_p;
 	  glyph->secondary_cursor_p = false;
+	  glyph->indent_guide_p = false;
 	  glyph->multibyte_p = it->multibyte_p;
 	  if (it->glyph_row->reversed_p && area == TEXT_AREA)
 	    {
@@ -34459,6 +34469,7 @@ produce_xwidget_glyph (struct it *it)
 	  glyph->type = XWIDGET_GLYPH;
 	  glyph->avoid_cursor_p = it->avoid_cursor_p;
 	  glyph->secondary_cursor_p = false;
+	  glyph->indent_guide_p = false;
 	  glyph->multibyte_p = it->multibyte_p;
 	  if (it->glyph_row->reversed_p && area == TEXT_AREA)
 	    {
@@ -34548,6 +34559,7 @@ append_stretch_glyph (struct it *it, Lisp_Object object,
       glyph->type = STRETCH_GLYPH;
       glyph->avoid_cursor_p = it->avoid_cursor_p;
       glyph->secondary_cursor_p = false;
+      glyph->indent_guide_p = false;
       glyph->multibyte_p = it->multibyte_p;
       if (it->glyph_row->reversed_p && area == TEXT_AREA)
 	{
@@ -35277,6 +35289,7 @@ append_glyphless_glyph (struct it *it, int face_id, bool for_no_font, int len,
       glyph->slice.glyphless.lower_yoff = lower_yoff;
       glyph->avoid_cursor_p = it->avoid_cursor_p;
       glyph->secondary_cursor_p = false;
+      glyph->indent_guide_p = false;
       glyph->multibyte_p = it->multibyte_p;
       if (it->glyph_row->reversed_p && area == TEXT_AREA)
 	{
