@@ -3890,6 +3890,7 @@ extern struct image_cache *share_image_cache (struct frame *f);
 void init_frame_faces (struct frame *);
 void free_frame_faces (struct frame *);
 void recompute_basic_faces (struct frame *);
+extern bool in_current_line_p (struct window *, ptrdiff_t, ptrdiff_t *);
 int face_at_buffer_position (struct window *, ptrdiff_t, ptrdiff_t *,
                              ptrdiff_t, bool, int, enum lface_attribute_index);
 int face_for_overlay_string (struct window *, ptrdiff_t, ptrdiff_t *, ptrdiff_t,

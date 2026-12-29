@@ -25,6 +25,7 @@ Changes in Emacs itself, which do not depend on the GPU, in a window of
 | Type a character in a comment, C file of 40,000 lines | 2.2 → **1.0** | 1.8 → **1.1** | 1.8 → **1.0** |
 | Type a character in a list of 5,000 items, `markdown-ts-mode` | 47 → **4.4** | 32 → **4.7** | 32 → **4.7** |
 | Show another line of program output | 0.45 → **0.27** | 0.45 → 0.46 | 0.47 → 0.46 |
+| Move to the next line with `global-hl-line-mode` | 0.72 → **0.20** | 0.83 → **0.14** | 0.84 → **0.15** |
 | Move the cursor over 50,000 hidden lines | 26 → **1.9** | 23 → **2.2** | 24 → **2.1** |
 | Find the candidates of `M-x` for `find`, completion style `flex` | 4.3 → **0.93** | 4.6 → **1.1** | 4.6 → **1.1** |
 | Find the candidates of `C-h f` | 52 → **5.8** | 39 → **5.8** | 39 → **5.7** |

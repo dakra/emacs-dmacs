@@ -214,6 +214,15 @@ struct window
     /* `cursor-type' to use in this window.  */
     Lisp_Object cursor_type;
 
+    /* The face that highlights the current line in this window, nil if
+       there is none, and markers at the start and the end of the line.  */
+    Lisp_Object current_line_face;
+    Lisp_Object current_line_beg;
+    Lisp_Object current_line_end;
+
+    /* The face that highlights the current line in current_matrix.  */
+    Lisp_Object last_current_line_face;
+
     /* The help echo text for this window.  Qnil if there's none.  */
     Lisp_Object mode_line_help_echo;
 
@@ -516,6 +525,11 @@ struct window
     /* Z_BYTE - buffer position of the last glyph in the current matrix of W.
        Should be nonnegative, and only valid if window_end_valid is true.  */
     ptrdiff_t window_end_bytepos;
+
+    /* The text that last_current_line_face highlights in current_matrix.
+       The end is a distance from Z.  */
+    ptrdiff_t last_current_line_beg;
+    ptrdiff_t last_current_line_end;
   } GCALIGNED_STRUCT;
 
 INLINE bool

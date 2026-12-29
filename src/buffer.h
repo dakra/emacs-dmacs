@@ -539,6 +539,9 @@ struct buffer
   /* Non-nil means center a text area that text_area_width_ limits.  */
   Lisp_Object text_area_center_;
 
+  /* How windows displaying this buffer highlight the current line.  */
+  Lisp_Object current_line_;
+
   /* Widths of left and right fringe areas for windows displaying
      this buffer.  */
   Lisp_Object left_fringe_width_;

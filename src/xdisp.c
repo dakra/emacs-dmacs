@@ -4566,6 +4566,7 @@ compute_stop_pos (struct it *it)
       pos = next_overlay_change (charpos);
       if (pos < it->stop_charpos)
 	it->stop_charpos = pos;
+      in_current_line_p (it->w, charpos, &it->stop_charpos);
       /* If we are breaking compositions at point, stop at point.  */
       if (!NILP (BVAR (current_buffer, enable_multibyte_characters))
 	  && !NILP (Vauto_composition_mode)
@@ -17864,6 +17865,400 @@ window_or_frame_changed_p (struct window *w)
 	      || buffer_window_count (XBUFFER (w->contents)) != 1));
 }
 
+/***********************************************************************
+		     Highlight of the current line
+ ***********************************************************************/
+
+/* The variable `redisplay--current-line' of a buffer says how windows
+   highlight the line of point.  update_current_line finds the text to
+   highlight in a window, and face_at_buffer_position merges the face as
+   if an overlay covered that text.  Shortcuts that keep rows of the
+   current matrix have to draw the previous and the new current line
+   again, see redraw_current_line.  */
+
+/* Return true if window W highlights the text at POS as its current
+   line.  Lower *ENDPTR to the next position where that changes.  */
+
+bool
+in_current_line_p (struct window *w, ptrdiff_t pos, ptrdiff_t *endptr)
+{
+  /* W can show another buffer for a moment, such as the echo area.  */
+  if (XMARKER (w->current_line_beg)->buffer != current_buffer)
+    return false;
+
+  ptrdiff_t beg = XMARKER (w->current_line_beg)->charpos;
+  ptrdiff_t end = XMARKER (w->current_line_end)->charpos;
+  bool in_line = beg <= pos && pos < end;
+  ptrdiff_t next = in_line ? end : beg;
+  if (pos < next && next < *endptr)
+    *endptr = next;
+  return in_line;
+}
+
+/* Make window W highlight no line.  */
+
+static void
+clear_current_line (struct window *w)
+{
+  w->current_line_face = Qnil;
+  unchain_marker (XMARKER (w->current_line_beg));
+  unchain_marker (XMARKER (w->current_line_end));
+}
+
+/* Find the text that window W highlights as its current line.  The
+   buffer of W is current, and BUFFER_POINT is its point.  Return true if
+   the result differs from the previous one.  */
+
+static bool
+update_current_line (struct window *w, ptrdiff_t buffer_point)
+{
+  Lisp_Object spec = BVAR (current_buffer, current_line);
+  Lisp_Object face = Qnil;
+  ptrdiff_t beg = 0, end = 0;
+
+  if (CONSP (spec))
+    {
+      struct window *sw = XWINDOW (selected_window);
+      Lisp_Object other = CAR_SAFE (XCDR (spec));
+      bool selected = (w == sw
+		       || (NILP (other)
+			   && NILP (BVAR (XBUFFER (sw->contents), current_line))
+			   && minibuf_level > 0
+			   && WINDOWP (minibuf_selected_window)
+			   && w == XWINDOW (minibuf_selected_window)));
+      face = selected || EQ (other, Qt) ? XCAR (spec) : other;
+      if (!NILP (face))
+	{
+	  specpdl_ref count = SPECPDL_INDEX ();
+	  ptrdiff_t pt = PT, pt_byte = PT_BYTE;
+	  ptrdiff_t pos = (w == sw || EQ (other, Qt)
+			   ? buffer_point : marker_position (w->pointm));
+	  pos = clip_to_bounds (BEGV, pos, ZV);
+
+	  specbind (Qinhibit_quit, Qt);
+	  TEMP_SET_PT_BOTH (pos, CHAR_TO_BYTE (pos));
+	  beg = XFIXNUM (Fline_beginning_position (Qnil));
+	  end = XFIXNUM (Fline_beginning_position (make_fixnum (2)));
+	  TEMP_SET_PT_BOTH (pt, pt_byte);
+	  unbind_to (count, Qnil);
+	}
+    }
+
+  if (NILP (face))
+    {
+      bool changed = !NILP (w->current_line_face);
+      clear_current_line (w);
+      return changed;
+    }
+
+  bool changed = (!EQ (face, w->current_line_face)
+		  || beg != XMARKER (w->current_line_beg)->charpos
+		  || end != XMARKER (w->current_line_end)->charpos);
+  w->current_line_face = face;
+  /* Fontification can insert text during redisplay.  */
+  Fset_marker (w->current_line_beg, make_fixnum (beg), w->contents);
+  Fset_marker (w->current_line_end, make_fixnum (end), w->contents);
+  return changed;
+}
+
+/* Return true if the current matrix of window W does not show the
+   current line that update_current_line found.  */
+
+static bool
+current_line_changed_p (struct window *w)
+{
+  if (!EQ (w->current_line_face, w->last_current_line_face))
+    return true;
+  return (!NILP (w->current_line_face)
+	  && ((XMARKER (w->current_line_beg)->charpos
+	       != w->last_current_line_beg)
+	      || (BUF_Z (XBUFFER (w->contents))
+		  - XMARKER (w->current_line_end)->charpos
+		  != w->last_current_line_end)));
+}
+
+/* Return true if the previous and the new current line of window W are
+   within the text from START to a distance of END from Z.  */
+
+static bool
+current_line_within_p (struct window *w, ptrdiff_t start, ptrdiff_t end)
+{
+  return ((NILP (w->current_line_face)
+	   || (XMARKER (w->current_line_beg)->charpos >= start
+	       && Z - XMARKER (w->current_line_end)->charpos >= end))
+	  && (NILP (w->last_current_line_face)
+	      || (w->last_current_line_beg >= start
+		  && w->last_current_line_end >= end)));
+}
+
+/* Find the current lines of the windows in the window tree W.  Mark the
+   windows whose current line has to be drawn again.  */
+
+static void
+update_current_lines (struct window *w)
+{
+  for (; w; w = NILP (w->next) ? NULL : XWINDOW (w->next))
+    if (WINDOWP (w->contents))
+      update_current_lines (XWINDOW (w->contents));
+    else
+      {
+	struct buffer *b = XBUFFER (w->contents);
+	if (NILP (BVAR (b, current_line)))
+	  clear_current_line (w);
+	else
+	  {
+	    struct buffer *old = current_buffer;
+	    set_buffer_internal_1 (b);
+	    update_current_line (w, PT);
+	    set_buffer_internal_1 (old);
+	  }
+
+	/* The selected window is redisplayed anyway if point moved.  */
+	if (current_line_changed_p (w)
+	    && (w != XWINDOW (selected_window)
+		|| window_point (w) == w->last_point))
+	  wset_redisplay (w);
+      }
+}
+
+/* Return true if POS is in a string or in the glyphs that a display
+   table shows, such as an ellipsis.  */
+
+static bool
+in_string_p (struct display_pos *pos)
+{
+  return (CHARPOS (pos->string_pos) >= 0
+	  || pos->overlay_string_index >= 0
+	  || pos->dpvec_index >= 0);
+}
+
+/* Return the row of window W at VPOS: the one in the desired matrix if it
+   has been drawn, else the one on the screen.  */
+
+static struct glyph_row *
+drawn_row (struct window *w, int vpos)
+{
+  struct glyph_row *row = MATRIX_ROW (w->desired_matrix, vpos);
+  return row->enabled_p ? row : MATRIX_ROW (w->current_matrix, vpos);
+}
+
+/* Return true if window W shows right-to-left text.  The positions of a
+   row with such text do not tell which lines it shows, and its layout can
+   depend on text further up.  */
+
+static bool
+window_shows_r2l_text_p (struct window *w)
+{
+  int bottom_y = window_text_bottom_y (w);
+  int vpos = MATRIX_ROW_VPOS (MATRIX_FIRST_TEXT_ROW (w->current_matrix),
+			      w->current_matrix);
+  for (; vpos < w->current_matrix->nrows; vpos++)
+    {
+      struct glyph_row *row = drawn_row (w, vpos);
+      if (!row->enabled_p
+	  || !MATRIX_ROW_DISPLAYS_TEXT_P (row)
+	  || row->y >= bottom_y)
+	break;
+      if (row->reversed_p)
+	return true;
+      /* Even levels, such as that of line numbers, are left-to-right.  */
+      struct glyph *glyph = row->glyphs[TEXT_AREA];
+      for (int i = 0; i < row->used[TEXT_AREA]; i++)
+	if (glyph[i].resolved_level % 2 != 0)
+	  return true;
+    }
+  return false;
+}
+
+/* Return true if ROW of window W has text in a box.  */
+
+static bool
+row_has_box_p (struct window *w, struct glyph_row *row)
+{
+  struct glyph *glyph = row->glyphs[TEXT_AREA];
+  for (int i = 0; i < row->used[TEXT_AREA]; i++)
+    {
+      /* Lisp code called by display_line can free realized faces.  */
+      struct face *face = FACE_FROM_ID_OR_NULL (XFRAME (w->frame),
+						glyph[i].face_id);
+      if (face && face->box != FACE_NO_BOX)
+	return true;
+    }
+  return false;
+}
+
+/* Draw the rows of window W that show text from BEG to END in the
+   desired matrix, where drawn_row has the same text already.  Return
+   false if a row differs from that in more than its faces.  */
+
+static bool
+redraw_rows (struct window *w, ptrdiff_t beg, ptrdiff_t end)
+{
+  int first = MATRIX_ROW_VPOS (MATRIX_FIRST_TEXT_ROW (w->current_matrix),
+			       w->current_matrix);
+  int bottom_y = window_text_bottom_y (w);
+  int vpos = first;
+  bool window_end_valid = w->window_end_valid;
+  struct glyph_row *row;
+
+  while (true)
+    {
+      row = drawn_row (w, vpos);
+      if (!row->enabled_p
+	  || !MATRIX_ROW_DISPLAYS_TEXT_P (row)
+	  || row->y >= bottom_y
+	  || MATRIX_ROW_START_CHARPOS (row) > end
+	  || (MATRIX_ROW_START_CHARPOS (row) == end && vpos > first))
+	return true;
+      /* If the line is just above the window, the first row can start with
+	 an ellipsis that has its face.  A row that ends at BEG can end in a
+	 string displayed there.  */
+      if (MATRIX_ROW_START_CHARPOS (row) >= beg
+	  || MATRIX_ROW_END_CHARPOS (row) > beg
+	  || (MATRIX_ROW_END_CHARPOS (row) == beg && in_string_p (&row->end)))
+	break;
+      /* Below the last row, the current matrix can have rows with text
+	 that has been scrolled away.  */
+      if (MATRIX_ROW_BOTTOM_Y (row) >= bottom_y
+	  || vpos + 1 >= w->current_matrix->nrows)
+	{
+	  if (row->continued_p)
+	    break;
+	  return true;
+	}
+      vpos++;
+    }
+
+  /* After a hidden newline, the line continues the row above.  If that
+     row is wrapped at a word, its end can have the face of a blank in the
+     line, even if the line itself is below the window.  */
+  while (vpos > first && drawn_row (w, vpos - 1)->continued_p)
+    vpos--;
+  int top = vpos;
+
+  /* Start with the line above, because compositions depend on the text
+     before them.  That line must not start with a string or next to
+     invisible text: init_to_row_start would not get the line prefix
+     right.  */
+  struct it it;
+  while (vpos > first)
+    {
+      row = drawn_row (w, --vpos);
+      ptrdiff_t start = CHARPOS (row->start.pos);
+      if (vpos > first
+	  && !in_string_p (&row->start)
+	  && start == MATRIX_ROW_START_CHARPOS (row)
+	  && start > BEGV
+	  && FETCH_BYTE (BYTEPOS (row->start.pos) - 1) == '\n')
+	{
+	  init_to_row_start (&it, w, row);
+	  if (it.sp == 0 && IT_CHARPOS (it) == start)
+	    break;
+	}
+    }
+  if (vpos == first)
+    {
+      struct text_pos start;
+      SET_TEXT_POS_FROM_MARKER (start, w->start);
+      start_display (&it, w, start);
+    }
+  it.vpos = vpos;
+  it.current_y = drawn_row (w, vpos)->y;
+  it.glyph_row = MATRIX_ROW (w->desired_matrix, vpos);
+  if (!NILP (Vdisplay_line_numbers))
+    {
+      int pixel_width;
+      line_number_display_width (w, &it.lnum_width, &pixel_width);
+    }
+
+  /* Draw one row more than the line, because an ellipsis at the start of
+     that row has the face of the line.  */
+  do
+    {
+      vpos = it.vpos;
+      struct glyph_row old = *drawn_row (w, vpos);
+      row = it.glyph_row;
+      bool drawn = row->enabled_p;
+      row->enabled_p = false;
+      /* display_line must not look for the cursor in a row that is not
+	 drawn yet.  */
+      struct cursor_pos cursor = w->cursor;
+      w->cursor.vpos = -1;
+      display_line (&it, -1);
+      w->cursor = cursor;
+      if (it.f->fonts_changed
+	  /* Lisp code called by display_line can change the window.  */
+	  || w->window_end_valid != window_end_valid
+	  || row->height != old.height
+	  || row->continued_p != old.continued_p
+	  || row->ends_at_zv_p != old.ends_at_zv_p
+	  || MATRIX_ROW_START_CHARPOS (row) != MATRIX_ROW_START_CHARPOS (&old)
+	  || MATRIX_ROW_END_CHARPOS (row) != MATRIX_ROW_END_CHARPOS (&old)
+	  /* The edges of a box can depend on all the text above.  */
+	  || row_has_box_p (w, row))
+	return false;
+      /* An empty line can have another direction if the layout starts
+	 there.  */
+      if (!drawn && vpos < top)
+	row->enabled_p = false;
+      if (row->enabled_p && row->reversed_p != old.reversed_p)
+	return false;
+    }
+  while (it.current_y < it.last_visible_y
+	 && MATRIX_ROW_START_CHARPOS (row) < end);
+
+  return true;
+}
+
+/* Together, the current and the desired matrix of window W show its text.
+   Line numbers in it don't depend on point.  Draw the previous and the
+   new current line in the desired matrix.  If this is not possible, clear
+   the desired matrix and return false.  */
+
+static bool
+redraw_current_line (struct window *w)
+{
+  if (!current_line_changed_p (w))
+    return true;
+
+  ptrdiff_t beg = XMARKER (w->current_line_beg)->charpos;
+  ptrdiff_t end = XMARKER (w->current_line_end)->charpos;
+  ptrdiff_t last_beg = w->last_current_line_beg;
+  ptrdiff_t last_end = Z - w->last_current_line_end;
+  bool redraw = !NILP (w->current_line_face);
+  bool redraw_last = !NILP (w->last_current_line_face);
+
+  /* Draw lines next to each other in one go.  */
+  if (redraw && redraw_last && beg <= last_end && last_beg <= end)
+    {
+      beg = min (beg, last_beg);
+      end = max (end, last_end);
+      redraw_last = false;
+    }
+
+  /* An ellipsis of selective-display can have the face of a line further
+     up.  */
+  if (NILP (BVAR (current_buffer, selective_display))
+      && !window_shows_r2l_text_p (w)
+      && (!redraw_last || redraw_rows (w, last_beg, last_end))
+      && (!redraw || redraw_rows (w, beg, end)))
+    {
+      if (w->cursor.vpos >= 0)
+	{
+	  struct glyph_row *row = MATRIX_ROW (w->desired_matrix,
+					      w->cursor.vpos);
+	  if (row->enabled_p)
+	    set_cursor_from_row (w, row, w->desired_matrix, 0, 0, 0, 0);
+	}
+      /* scrolling_window can't handle rows missing in between.  */
+      w->desired_matrix->no_scrolling_p = true;
+      return true;
+    }
+
+  clear_glyph_matrix (w->desired_matrix);
+  return false;
+}
+
 #define STOP_POLLING					\
 do { if (! polling_stopped_here) stop_polling ();	\
        polling_stopped_here = true; } while (false)
@@ -18130,6 +18525,10 @@ redisplay_internal (void)
   if (update_text_areas_of_frames ())
     current_matrices_cleared |= clear_garbaged_frames ();
 
+  FOR_EACH_FRAME (tail, frame)
+    if (frame_redisplay_p (XFRAME (frame)))
+      update_current_lines (XWINDOW (XFRAME (frame)->root_window));
+
   if (windows_or_buffers_changed && !update_mode_lines)
     /* Code that sets windows_or_buffers_changed doesn't distinguish whether
        only the windows's contents needs to be refreshed, or whether the
@@ -18191,6 +18590,7 @@ redisplay_internal (void)
 	 must be unchanged.  */
       && text_outside_line_unchanged_p (w, CHARPOS (tlbufpos),
 					CHARPOS (tlendpos))
+      && current_line_within_p (w, CHARPOS (tlbufpos), CHARPOS (tlendpos))
       /* The line number in the mode line must be unchanged.  */
       && !hidden_newline_before_point_p (w, tlbufpos,
 					  Z - CHARPOS (tlendpos) - 1)
@@ -18343,6 +18743,8 @@ redisplay_internal (void)
 	  else
 	    goto cancel;
 	}
+      else if (current_line_changed_p (w))
+	goto cancel;
       else if (/* Cursor position hasn't changed.  */
 	       PT == w->last_point
 	       /* Make sure the cursor was last displayed
@@ -18936,6 +19338,11 @@ mark_window_display_accurate_1 (struct window *w, bool accurate_p)
 
       w->last_cursor_vpos = w->cursor.vpos;
       w->last_cursor_off_p = w->cursor_off_p;
+
+      w->last_current_line_face = w->current_line_face;
+      w->last_current_line_beg = XMARKER (w->current_line_beg)->charpos;
+      w->last_current_line_end
+	= BUF_Z (b) - XMARKER (w->current_line_end)->charpos;
 
 #ifdef HAVE_TEXT_CONVERSION
       prev_point = w->last_point;
@@ -21333,6 +21740,8 @@ redisplay_window (Lisp_Object window, bool just_this_one_p)
       TEMP_SET_PT_BOTH (new_pt, new_pt_byte);
     }
 
+  update_current_line (w, CHARPOS (opoint));
+
   /* If any of the character widths specified in the display table
      have changed, invalidate the width run cache.  It's true that
      this may be a bit late to catch such changes, but the rest of
@@ -21612,8 +22021,12 @@ redisplay_window (Lisp_Object window, bool just_this_one_p)
 	  w->redisplay = false;
 	  XBUFFER (w->contents)->text->redisplay = false;
 	  dsafe_calln (true, Vpre_redisplay_function, Fcons (window, Qnil));
+	  bool new_current_line
+	    = update_current_line (w, (EQ (window, selected_window)
+				       ? PT : CHARPOS (opoint)));
 
 	  if (w->redisplay || XBUFFER (w->contents)->text->redisplay
+	      || new_current_line
 	      || ((EQ (Vdisplay_line_numbers, Qrelative)
 		   || EQ (Vdisplay_line_numbers, Qvisual))
 		  && row != MATRIX_FIRST_TEXT_ROW (w->desired_matrix))
@@ -21653,7 +22066,8 @@ redisplay_window (Lisp_Object window, bool just_this_one_p)
      (current_matrix_up_to_date_p is true when retrying.)  */
   if (current_matrix_up_to_date_p
       && (rc = try_cursor_movement (window, startp, &temp_scroll_step),
-	  rc != CURSOR_MOVEMENT_CANNOT_BE_USED))
+	  rc != CURSOR_MOVEMENT_CANNOT_BE_USED)
+      && (rc != CURSOR_MOVEMENT_SUCCESS || redraw_current_line (w)))
     {
       switch (rc)
 	{
@@ -21776,7 +22190,8 @@ redisplay_window (Lisp_Object window, bool just_this_one_p)
 	  || !NILP (Vwindow_scroll_functions)
 	  || MINI_WINDOW_P (w)
 	  || !(used_current_matrix_p
-	       = try_window_reusing_current_matrix (w)))
+	       = (try_window_reusing_current_matrix (w)
+		  && redraw_current_line (w))))
 	{
 	  IF_DEBUG (debug_method_add (w, "1"));
 	  clear_glyph_matrix (w->desired_matrix);
@@ -21995,7 +22410,8 @@ redisplay_window (Lisp_Object window, bool just_this_one_p)
       || !just_this_one_p
       || MINI_WINDOW_P (w)
       || !(used_current_matrix_p
-	   = try_window_reusing_current_matrix (w)))
+	   = (try_window_reusing_current_matrix (w)
+	      && redraw_current_line (w))))
     use_desired_matrix = (try_window (window, startp, 0) == 1);
 
   bidi_unshelve_cache (itdata, false);
@@ -23401,6 +23817,18 @@ row_containing_pos (struct window *w, ptrdiff_t charpos,
 }
 
 
+/* Return true if a face that starts or ends at position POS, and that did
+   so at LAST_POS when Z was LAST_Z, is the same in all unchanged text.  */
+
+static bool
+same_in_unchanged_text_p (ptrdiff_t pos, ptrdiff_t last_pos, ptrdiff_t last_z)
+{
+  return ((min (pos - BEG, BEG_UNCHANGED)
+	   == min (last_pos - BEG, BEG_UNCHANGED))
+	  && (min (Z - pos, END_UNCHANGED)
+	      == min (last_z - last_pos, END_UNCHANGED)));
+}
+
 /* Try to redisplay window W by reusing its existing display.  W's
    current matrix must be up to date when this function is called,
    i.e., window_end_valid must be true.
@@ -23599,6 +24027,19 @@ try_window_id (struct window *w)
 	END_UNCHANGED = Z - GPT;
     }
 
+  /* Unchanged text gets or loses the face of the current line.  */
+  row = MATRIX_ROW (w->current_matrix, w->window_end_vpos);
+  ptrdiff_t last_z = MATRIX_ROW_END_CHARPOS (row) + w->window_end_pos;
+  if (!EQ (w->current_line_face, w->last_current_line_face)
+      || (!NILP (w->current_line_face)
+	  && !(same_in_unchanged_text_p
+	       (XMARKER (w->current_line_beg)->charpos,
+		w->last_current_line_beg, last_z)
+	       && same_in_unchanged_text_p
+	       (XMARKER (w->current_line_end)->charpos,
+		last_z - w->last_current_line_end, last_z))))
+    GIVE_UP (29);
+
   /* The position of the first and last character that has been changed.  */
   first_changed_charpos = BEG + BEG_UNCHANGED;
   last_changed_charpos  = Z - END_UNCHANGED;
@@ -23747,6 +24188,14 @@ try_window_id (struct window *w)
      start of current_buffer.  Value is null if changes start in the
      first line of window.  */
   last_unchanged_at_beg_row = find_last_unchanged_at_beg_row (w);
+
+  /* A layout that starts below a row with a box draws an edge, also
+     within a box of the current line or where it joins another box.  */
+  if (last_unchanged_at_beg_row
+      && !NILP (w->current_line_face)
+      && row_has_box_p (w, last_unchanged_at_beg_row))
+    GIVE_UP (30);
+
   if (last_unchanged_at_beg_row)
     {
       if (! init_to_row_end (&it, w, last_unchanged_at_beg_row))

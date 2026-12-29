@@ -7148,6 +7148,9 @@ face_at_buffer_position (struct window *w, ptrdiff_t pos,
       endpos = next_overlay;
   }
 
+  /* Redisplay highlights the current line like an overlay would.  */
+  bool current_line = !mouse && in_current_line_p (w, pos, &endpos);
+
   *endptr = endpos;
 
   {
@@ -7175,6 +7178,7 @@ face_at_buffer_position (struct window *w, ptrdiff_t pos,
 
   /* Optimize common cases where we can use the default face.  */
   if (noverlays == 0
+      && !current_line
       && NILP (prop))
     {
       SAFE_FREE ();
@@ -7215,9 +7219,22 @@ face_at_buffer_position (struct window *w, ptrdiff_t pos,
     }
   else
     {
+      Lisp_Object priority
+	= CAR_SAFE (CDR_SAFE (CDR_SAFE (BVAR (current_buffer, current_line))));
       for (i = 0; i < noverlays; i++)
 	{
 	  ptrdiff_t oendpos;
+
+	  if (current_line
+	      && overlay_hides_range_p (overlay_vec[i],
+					XMARKER (w->current_line_beg)->charpos,
+					XMARKER (w->current_line_end)->charpos,
+					priority))
+	    {
+	      merge_face_ref (w, f, w->current_line_face, attrs, true, NULL,
+			      attr_filter);
+	      current_line = false;
+	    }
 
 	  prop = Foverlay_get (overlay_vec[i], propname);
 
@@ -7228,6 +7245,9 @@ face_at_buffer_position (struct window *w, ptrdiff_t pos,
           if (oendpos < endpos)
             endpos = oendpos;
         }
+      if (current_line)
+	merge_face_ref (w, f, w->current_line_face, attrs, true, NULL,
+			attr_filter);
     }
 
   *endptr = endpos;
