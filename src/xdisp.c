@@ -25624,6 +25624,14 @@ push_prefix_prop (struct it *it, Lisp_Object prop, int from_buffer)
      it->position not yet set when this function is called.  */
   push_it (it, &pos);
 
+  /* The glyph of a stretch or image prefix gets this string as its object,
+     so its position must be one in the string.  */
+  if (STRINGP (it->string))
+    {
+      it->object = it->string;
+      it->position = pos;
+    }
+
   /* Reset this flag, since it is not relevant (comes from a display
      string that follows iterator position).  If we don't do that, any
      display properties on the prefix string will be ignored.  The call
