@@ -4598,14 +4598,18 @@ For BOUND, MOVE, BACKWARD, LOOKING-AT, see the descriptions in
                            (treesit-thing-at (1- (point)) comment-pred))))
               (beg (treesit-node-start thing))
               (end (treesit-node-end thing)))
-    (unless (and (fboundp 'hs-hideable-region-p) (hs-hideable-region-p beg end))
+    (unless (or (and (fboundp 'hs-hideable-region-p) (hs-hideable-region-p beg end))
+                ;; Don't join a comment after code with other comments.
+                (save-excursion
+                  (goto-char beg)
+                  (skip-chars-backward "[:blank:]")
+                  (not (bolp))))
       (save-excursion
         (goto-char beg)
         (while (and (skip-chars-forward "[:blank:]")
                     (when-let* ((c (treesit-thing-at (point) comment-pred)))
                       (setq beg (treesit-node-start c)))
-                    (not (bobp))
-                    (forward-line -1)))
+                    (zerop (forward-line -1))))
         (goto-char beg)
         (while (and (skip-chars-forward "[:blank:]")
                     (when-let* ((c (treesit-thing-at (point) comment-pred)))

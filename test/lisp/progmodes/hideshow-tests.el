@@ -246,6 +246,42 @@ sub()
      (hs-show-all)
      (should (string= (hideshow-tests-visible-string) contents)))))
 
+(ert-deftest hideshow-hide-all-treesit-comment-after-code ()
+  "Should not take the comment above the line for one after code."
+  (skip-unless (treesit-ready-p 'c t))
+  (hideshow-tests-with-temp-buffer
+   c-ts-mode
+   "// one
+// two
+int x; // three
+// four
+// five
+"
+   (hideshow-tests-look-at "// three")
+   (should (equal (funcall hs-inside-comment-predicate)
+                  (list (point) (pos-eol))))
+   (hs-hide-all)
+   (should (string= (hideshow-tests-visible-string)
+                    "// one
+int x; // three
+// four
+"))))
+
+(ert-deftest hideshow-hide-all-treesit-comment-on-first-line ()
+  "Should end with an indented comment on the first line."
+  (skip-unless (treesit-ready-p 'c t))
+  (hideshow-tests-with-temp-buffer
+   c-ts-mode
+   "  // one
+  // two
+int x;
+"
+   (hs-hide-all)
+   (should (string= (hideshow-tests-visible-string)
+                    "  // one
+int x;
+"))))
+
 (ert-deftest hideshow-hide-level-1 ()
   "Should hide 2st level blocks."
   (hideshow-tests-with-temp-buffer
