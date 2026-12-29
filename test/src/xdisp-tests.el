@@ -417,4 +417,19 @@ The line above is one column shorter than others then."
             (should (= (cdr (xdisp-tests--text-size 1 (point-max))) 3))))
       (set-terminal-coding-system coding))))
 
+(ert-deftest xdisp-tests--character-after-wrap-prefix ()
+  "A screen line has at least one character after its `wrap-prefix'.
+If the prefix is wider than the line, the rest of the text is truncated."
+  (let ((width (1- (window-width))))
+    (pcase-dolist (`(,text ,prefix ,lines)
+                   `(("\tb" 10 3) ("abc\nd" ,(1+ width) 3) ("漢字" ,width 3)))
+      (with-temp-buffer
+        (setq tab-width width
+              wrap-prefix `(space :width ,prefix))
+        (insert (make-string width ?a) text)
+        (save-window-excursion
+          (set-window-buffer nil (current-buffer))
+          (should (= (cdr (xdisp-tests--text-size 1 (point-max)))
+                     lines)))))))
+
 ;;; xdisp-tests.el ends here
