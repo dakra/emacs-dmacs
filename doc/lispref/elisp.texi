@@ -1280,6 +1280,7 @@ Indentation
 * Relative Indent::         Indent the current line based on previous lines.
 * Indent Tabs::             Adjustable, typewriter-like tab stops.
 * Motion by Indent::        Move to first non-blank character.
+* Indent Guides::           Vertical lines in the indentation.
 
 Text Properties
 

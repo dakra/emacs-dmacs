@@ -5555,6 +5555,22 @@ lookup_derived_face (struct window *w,
   return lookup_face (f, attrs);
 }
 
+/* Return the face id of a realized face that is like the one with the id
+   BASE_FACE_ID on frame F, but has the color COLOR, a string, as its
+   attribute INDEX.  */
+int
+lookup_face_with_color (struct frame *f, int base_face_id,
+			enum lface_attribute_index index, Lisp_Object color)
+{
+  Lisp_Object attrs[LFACE_VECTOR_SIZE];
+
+  memcpy (attrs, FACE_FROM_ID (f, base_face_id)->lface, sizeof attrs);
+  attrs[index] = color;
+  if (index == LFACE_BACKGROUND_INDEX)
+    attrs[LFACE_INVERSE_INDEX] = attrs[LFACE_STIPPLE_INDEX] = Qnil;
+  return lookup_face (f, attrs);
+}
+
 DEFUN ("face-attributes-as-vector", Fface_attributes_as_vector,
        Sface_attributes_as_vector, 1, 1, 0,
        doc: /* Return a vector of face attributes corresponding to PLIST.  */)

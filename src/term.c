@@ -1590,6 +1590,7 @@ append_glyph (struct it *it)
       glyph->face_id = it->face_id;
       glyph->avoid_cursor_p = it->avoid_cursor_p;
       glyph->secondary_cursor_p = false;
+      glyph->indent_guide_p = false;
       glyph->ascent = glyph->descent = 0;
       glyph->multibyte_p = it->multibyte_p;
       glyph->padding_p = i > 0;
@@ -1842,6 +1843,7 @@ append_composite_glyph (struct it *it, int padding)
 	    }
 	  glyph->avoid_cursor_p = it->avoid_cursor_p;
 	  glyph->secondary_cursor_p = false;
+	  glyph->indent_guide_p = false;
 	  glyph->ascent = glyph->descent = 0;
 	  glyph->multibyte_p = it->multibyte_p;
 	  glyph->frame = it->f;
@@ -1993,6 +1995,7 @@ append_glyphless_glyph (struct it *it, int face_id, const char *str)
   glyph->pixel_width = 1;
   glyph->avoid_cursor_p = it->avoid_cursor_p;
   glyph->secondary_cursor_p = false;
+  glyph->indent_guide_p = false;
   glyph->ascent = glyph->descent = 0;
   glyph->multibyte_p = it->multibyte_p;
   glyph->frame = it->f;

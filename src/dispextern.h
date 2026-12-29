@@ -557,6 +557,10 @@ struct glyph
   /* True means a secondary cursor is on this glyph.  */
   bool_bf secondary_cursor_p : 1;
 
+  /* True means there are indent guides on this glyph, which is a
+     character or a stretch.  See `slice.guides' and `slice.blank'.  */
+  bool_bf indent_guide_p : 1;
+
   /* Resolved bidirectional level of this character [0..127].  */
   unsigned resolved_level : 7;
 
@@ -592,6 +596,19 @@ struct glyph
       short upper_xoff, upper_yoff;
       short lower_xoff, lower_yoff;
     } glyphless;
+    /* Indent guides on a graphical display: the offset of the first one
+       in pixels, the distance between two, and how many there are.  The
+       first `outside' ones are outside of the current scope, and the one
+       with the number `current', counted from 1, is the current one.
+       `look' changes with the look of all guides of the window, and
+       `color' is the number of the color of the first one.  */
+    struct {
+      short x, step;
+      unsigned char count, outside, current, look : 5, color : 3;
+    } guides;
+    /* An indent guide on a text terminal: the face of the blank that it
+       replaces.  */
+    struct { int face_id, unused; } blank;
   } slice;
 
   /* A union of sub-structures for different glyph types.  */
@@ -674,6 +691,15 @@ struct glyph
    : ((X)->type != COMPOSITE_GLYPH				\
       || (X)->slice.cmp.from == (Y)->slice.cmp.from))
 
+/* Are the indent guides on glyphs *X and *Y equal?  `slice.cmp' covers
+   all of `slice.guides'.  */
+
+#define GLYPH_GUIDES_EQUAL_P(X, Y)				\
+  ((X)->indent_guide_p == (Y)->indent_guide_p			\
+   && (!(X)->indent_guide_p					\
+       || ((X)->slice.cmp.from == (Y)->slice.cmp.from		\
+	   && (X)->slice.cmp.to == (Y)->slice.cmp.to)))
+
 /* Are glyphs *X and *Y displayed equal?  */
 
 #define GLYPH_EQUAL_P(X, Y)					\
@@ -690,6 +716,7 @@ struct glyph
       /* A cursor is as high as its glyph.  */			\
       && (X)->ascent == (Y)->ascent				\
       && (X)->descent == (Y)->descent				\
+      && GLYPH_GUIDES_EQUAL_P (X, Y)				\
       && (X)->pixel_width == (Y)->pixel_width)
 
 /* Are character codes, faces, padding_ps of glyphs *X and *Y equal?  */
@@ -1166,6 +1193,15 @@ struct glyph_row
 
   /* Continuation lines width at the start of the row.  */
   int continuation_lines_width;
+
+  /* If the window is scrolled horizontally past the end of this line, the
+     number of pixels between that and the first visible column.  It
+     includes a sign for truncation in the place of the newline.  */
+  int hscroll_gap;
+
+  /* The indent guides of this row, as update_indent_guides encodes them,
+     or 0 if there are none.  */
+  unsigned indent_guides;
 
 #ifdef HAVE_WINDOW_SYSTEM
   /* Non-NULL means the current clipping area.  This is temporarily
@@ -3876,6 +3912,8 @@ int face_at_string_position (struct window *, Lisp_Object, ptrdiff_t, ptrdiff_t,
                              ptrdiff_t *, enum face_id, bool,
                              enum lface_attribute_index);
 int merge_faces (struct window *, Lisp_Object, int, int);
+int lookup_face_with_color (struct frame *, int, enum lface_attribute_index,
+			    Lisp_Object);
 int compute_char_face (struct frame *, int, Lisp_Object);
 void free_all_realized_faces (Lisp_Object);
 extern char unspecified_fg[], unspecified_bg[];
@@ -4060,6 +4098,14 @@ bool is_tty_frame (struct frame *f);
 bool is_tty_child_frame (struct frame *f);
 bool is_tty_root_frame (struct frame *f);
 bool is_tty_root_frame_with_visible_child (struct frame *f);
+struct glyph_row *copy_current_row (struct window *, int);
+
+/* Defined in indent-guides.c.  */
+
+extern void update_indent_guides (struct window *);
+extern void draw_indent_guides (struct window *, struct glyph_row *,
+				int, int, bool);
+extern void syms_of_indent_guides (void);
 void combine_updates (Lisp_Object root_frames);
 void combine_updates_for_frame (struct frame *f, bool inhibit_id_p);
 void tty_raise_lower_frame (struct frame *f, bool raise);
