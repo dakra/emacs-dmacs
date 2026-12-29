@@ -3945,6 +3945,10 @@ start_display (struct it *it, struct window *w, struct text_pos pos)
 	  else if (it->current.dpvec_index >= 0)
 	    it->current.dpvec_index = 0;
 
+	  /* The fringe bitmaps found on the way belong to the rows
+	     before POS.  */
+	  it->left_user_fringe_bitmap = it->right_user_fringe_bitmap = 0;
+
 	  continuation_width = it->continuation_lines_width;
 	  /* If we started from a position in something other than a
              buffer, restore the original iterator state, keeping only
