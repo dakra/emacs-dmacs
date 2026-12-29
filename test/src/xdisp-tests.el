@@ -401,4 +401,20 @@ not depend on their number."
         (should (= (car (window-text-pixel-size nil 1 (point-max)))
                    (caddr test)))))))
 
+(ert-deftest xdisp-tests--tab-after-wrapped-character ()
+  "A TAB after a double-width character that did not fit on the line above.
+The line above is one column shorter than others then."
+  (let ((coding (terminal-coding-system)))
+    (set-terminal-coding-system 'utf-8)
+    (unwind-protect
+        (with-temp-buffer
+          ;; The TAB ends at column 10 of the second line, so one character
+          ;; is on the third.
+          (insert (make-string (- (window-width) 2) ?a) "漢b\t"
+                  (make-string (- (window-width) 10) ?b))
+          (save-window-excursion
+            (set-window-buffer nil (current-buffer))
+            (should (= (cdr (xdisp-tests--text-size 1 (point-max))) 3))))
+      (set-terminal-coding-system coding))))
+
 ;;; xdisp-tests.el ends here
