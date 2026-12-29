@@ -267,6 +267,11 @@ branch `dmacs`.
   with the line number in the mode line, moving point and scrolling in a
   large buffer take as long as in a small one.  The number is also right
   after narrowing.
+- **Highlight the current line in redisplay**:
+  moving by a line with `hl-line-mode` or `global-hl-line-mode` is about
+  four to six times as fast.  The highlight also follows point when process
+  output or a timer moves it.  Buffers with a `hl-line-range-function`
+  still use an overlay.
 - **Look up the face of boxed text once per run**:
   a page of boxed text takes about a third less time.
 - **Look for static compositions only as far as for automatic ones**:

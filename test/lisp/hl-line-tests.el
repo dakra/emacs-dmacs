@@ -21,93 +21,186 @@
 (require 'ert)
 (require 'hl-line)
 
-(defsubst hl-line-tests-verify (_label on-p)
-  (if on-p
-      (cl-some (apply-partially #'eq hl-line-overlay)
-               (overlays-at (point)))
-    (not (cl-some (apply-partially #'eq hl-line-overlay)
-                  (overlays-at (point))))))
+(defmacro hl-line-tests-with-buffers (&rest body)
+  "Run BODY with `first' and `second' bound to buffers with two lines.
+The selected window shows `first'.  Restore the options and turn the
+modes off afterwards."
+  (declare (indent 0) (debug t))
+  `(let ((hl-line-sticky-flag hl-line-sticky-flag)
+         (global-hl-line-sticky-flag global-hl-line-sticky-flag)
+         (first (generate-new-buffer "hl-line-first"))
+         (second (generate-new-buffer "hl-line-second")))
+     (save-window-excursion
+       (unwind-protect
+           (progn
+             (dolist (buffer (list first second))
+               (with-current-buffer buffer
+                 (insert "one\ntwo\n")
+                 (goto-char (point-min))))
+             (switch-to-buffer first)
+             ,@body)
+         (global-hl-line-mode -1)
+         (kill-buffer first)
+         (kill-buffer second)))))
 
-(ert-deftest hl-line-tests-sticky-across-frames ()
-  (skip-unless (display-graphic-p))
-  (customize-set-variable 'global-hl-line-sticky-flag t)
-  (call-interactively #'global-hl-line-mode)
-  (let ((first-frame (selected-frame))
-        (first-buffer "foo")
-        (second-buffer "bar")
-        second-frame)
-    (unwind-protect
-        (progn
-          (switch-to-buffer first-buffer)
-          (save-excursion
-            (insert (buffer-name)))
-          (run-hooks 'post-command-hook)
-          (should (hl-line-tests-verify 111 t))
-          (select-frame (setq second-frame (make-frame)))
-          (switch-to-buffer second-buffer)
-          (save-excursion
-            (insert (buffer-name)))
-          (run-hooks 'post-command-hook)
-          (should (hl-line-tests-verify 762 t))
-          (with-current-buffer first-buffer
-            (should (hl-line-tests-verify 534 t)))
-          (call-interactively #'global-hl-line-mode)
-          (should (hl-line-tests-verify 125 nil))
-          (with-current-buffer first-buffer
-            (should (hl-line-tests-verify 892 nil)))
+(defun hl-line-tests-highlight (buffer)
+  "Return what redisplay is told to highlight in BUFFER."
+  (buffer-local-value 'redisplay--current-line buffer))
 
-          ;; now do unsticky
-          (customize-set-variable 'hl-line-sticky-flag nil)
-          (call-interactively #'global-hl-line-mode)
-          (run-hooks 'post-command-hook)
-          (should (hl-line-tests-verify 467 t))
-          (with-current-buffer first-buffer
-            (should (hl-line-tests-verify 765 nil)))
-          (select-frame first-frame)
-          (should (equal (buffer-name) first-buffer))
-          (run-hooks 'post-command-hook)
-          (should (hl-line-tests-verify 423 t))
-          (with-current-buffer second-buffer
-            (should (hl-line-tests-verify 897 nil))))
-      (let (kill-buffer-query-functions)
-        (ignore-errors (kill-buffer first-buffer))
-        (ignore-errors (kill-buffer second-buffer))
-        (ignore-errors (delete-frame second-frame))))))
+(defun hl-line-tests-overlays (buffer)
+  "Return the bounds of the highlighted overlays in BUFFER."
+  (with-current-buffer buffer
+    (delq nil (mapcar (lambda (o)
+                        (and (memq (overlay-get o 'face)
+                                   '(hl-line hl-line-nonselected))
+                             (cons (overlay-start o) (overlay-end o))))
+                      (overlays-in (point-min) (point-max))))))
 
-(ert-deftest hl-line-tests-sticky ()
-  (customize-set-variable 'hl-line-sticky-flag t)
-  (let ((first-buffer "foo")
-        (second-buffer "bar"))
-    (unwind-protect
-        (progn
-          (switch-to-buffer first-buffer)
-          (hl-line-mode 1)
-          (save-excursion
-            (insert (buffer-name)))
-          (run-hooks 'post-command-hook)
-          (should (hl-line-tests-verify 123 t))
-          (switch-to-buffer second-buffer)
-          (hl-line-mode 1)
-          (save-excursion
-            (insert (buffer-name)))
-          (run-hooks 'post-command-hook)
-          (should (hl-line-tests-verify 56 t))
-          (with-current-buffer first-buffer
-            (should (hl-line-tests-verify 67 t)))
+(defun hl-line-tests-update ()
+  "Do what a command and redisplay do."
+  (run-hooks 'post-command-hook)
+  (walk-windows (lambda (window)
+                  (run-hook-with-args 'pre-redisplay-functions window))))
 
-          ;; now do unsticky
-          (customize-set-variable 'hl-line-sticky-flag nil)
-          (should (hl-line-tests-verify 234 t))
-          (with-current-buffer first-buffer
-            (should (hl-line-tests-verify 231 nil)))
-          (switch-to-buffer first-buffer)
-          (run-hooks 'post-command-hook)
-          (should (hl-line-tests-verify 257 t))
-          (with-current-buffer second-buffer
-            (should (hl-line-tests-verify 999 nil))))
-      (let (kill-buffer-query-functions)
-        (ignore-errors (kill-buffer first-buffer))
-        (ignore-errors (kill-buffer second-buffer))))))
+(ert-deftest hl-line-tests-local ()
+  (hl-line-tests-with-buffers
+    (setq hl-line-sticky-flag t)
+    (hl-line-mode 1)
+    (should (equal (hl-line-tests-highlight first) '(hl-line t -50)))
+    (should-not (hl-line-tests-highlight second))
+    (should-not (hl-line-tests-overlays first))
+    (setq hl-line-sticky-flag nil)
+    (hl-line-tests-update)
+    (should (equal (hl-line-tests-highlight first) '(hl-line nil -50)))
+    (hl-line-mode -1)
+    (should-not (hl-line-tests-highlight first))))
+
+(ert-deftest hl-line-tests-local-options ()
+  (hl-line-tests-with-buffers
+    (hl-line-mode 1)
+    (with-current-buffer second
+      (hl-line-mode 1))
+    (let ((face hl-line-face))
+      (unwind-protect
+          (progn
+            (customize-set-variable 'hl-line-face 'region)
+            (should (eq (car (hl-line-tests-highlight first)) 'region))
+            (should (eq (car (hl-line-tests-highlight second)) 'region)))
+        (customize-set-variable 'hl-line-face face)))
+    (let ((flag hl-line-sticky-flag))
+      (unwind-protect
+          (progn
+            (customize-set-variable 'hl-line-sticky-flag nil)
+            (should (hl-line-tests-highlight first))
+            (should-not (hl-line-tests-highlight second)))
+        (customize-set-variable 'hl-line-sticky-flag flag)))
+    (text-mode)
+    (should-not (hl-line-tests-highlight first))))
+
+(ert-deftest hl-line-tests-global ()
+  (hl-line-tests-with-buffers
+    (set-window-buffer (split-window) second)
+    (dolist (test '((nil hl-line nil -50)
+                    (t hl-line t -50)
+                    (all hl-line t -50)
+                    (window hl-line hl-line-nonselected (nil . 100))))
+      (setq global-hl-line-sticky-flag (car test))
+      (global-hl-line-mode 1)
+      (should (equal (hl-line-tests-highlight first) (cdr test)))
+      (should (equal (hl-line-tests-highlight second) (cdr test)))
+      (global-hl-line-mode -1)
+      (should-not (hl-line-tests-highlight first))
+      (should-not (hl-line-tests-highlight second)))))
+
+(ert-deftest hl-line-tests-global-buffers ()
+  (hl-line-tests-with-buffers
+    (let ((global-hl-line-buffers "first"))
+      (set-window-buffer (split-window) second)
+      (global-hl-line-mode 1)
+      (should (hl-line-tests-highlight first))
+      (should-not (hl-line-tests-highlight second)))
+    (hl-line-tests-update)
+    (should (hl-line-tests-highlight second))
+    ;; The mode can be off in a single buffer.
+    (setq-local global-hl-line-mode nil)
+    (hl-line-tests-update)
+    (should-not (hl-line-tests-highlight first))))
+
+(ert-deftest hl-line-tests-local-and-global ()
+  (hl-line-tests-with-buffers
+    (setq hl-line-sticky-flag t
+          global-hl-line-sticky-flag nil)
+    (global-hl-line-mode 1)
+    (hl-line-mode 1)
+    (hl-line-tests-update)
+    (should (equal (hl-line-tests-highlight first) '(hl-line t -50)))
+    (global-hl-line-mode -1)
+    (should (hl-line-tests-highlight first))
+    (global-hl-line-mode 1)
+    (hl-line-mode -1)
+    (hl-line-tests-update)
+    (should (equal (hl-line-tests-highlight first) '(hl-line nil -50)))))
+
+(ert-deftest hl-line-tests-range-function ()
+  "A buffer with `hl-line-range-function' has an overlay."
+  (hl-line-tests-with-buffers
+    (hl-line-mode 1)
+    (setq-local hl-line-range-function (lambda () (cons 2 3)))
+    (hl-line-tests-update)
+    (should-not (hl-line-tests-highlight first))
+    (should (equal (hl-line-tests-overlays first) '((2 . 3))))
+    (setq hl-line-range-function nil)
+    (hl-line-tests-update)
+    (should (hl-line-tests-highlight first))
+    (should-not (hl-line-tests-overlays first))
+    (hl-line-mode -1)
+    (setq hl-line-range-function (lambda () (cons 2 3)))
+    (dolist (flag '(nil t all window))
+      (setq global-hl-line-sticky-flag flag)
+      (global-hl-line-mode 1)
+      (hl-line-tests-update)
+      (should-not (hl-line-tests-highlight first))
+      (should (equal (hl-line-tests-overlays first) '((2 . 3))))
+      (global-hl-line-mode -1)
+      (should-not (hl-line-tests-overlays first)))))
+
+(ert-deftest hl-line-tests-range-function-other-buffer ()
+  "The overlay goes away when another buffer is selected."
+  (hl-line-tests-with-buffers
+    (setq hl-line-sticky-flag nil
+          global-hl-line-sticky-flag nil)
+    (setq-local hl-line-range-function (lambda () (cons 2 3)))
+    (dolist (mode '(global-hl-line-mode hl-line-mode))
+      (switch-to-buffer second)
+      (funcall mode 1)
+      (switch-to-buffer first)
+      (funcall mode 1)
+      (hl-line-tests-update)
+      (should (equal (hl-line-tests-overlays first) '((2 . 3))))
+      (switch-to-buffer second)
+      (hl-line-tests-update)
+      (should-not (hl-line-tests-overlays first))
+      (should (hl-line-tests-highlight second))
+      (global-hl-line-mode -1))))
+
+(ert-deftest hl-line-tests-unhighlight-keeps-global ()
+  "Clearing the highlight of the local mode keeps that of the global mode."
+  (hl-line-tests-with-buffers
+    (setq global-hl-line-sticky-flag t)
+    (global-hl-line-mode 1)
+    (hl-line-tests-update)
+    (hl-line-unhighlight)
+    (should (equal (hl-line-tests-highlight first) '(hl-line t -50)))
+    (setq hl-line-sticky-flag nil)
+    (hl-line-mode 1)
+    (should (equal (hl-line-tests-highlight first) '(hl-line nil -50)))
+    (hl-line-unhighlight)
+    (should-not (hl-line-tests-highlight first))
+    (hl-line-mode -1)
+    (should (equal (hl-line-tests-highlight first) '(hl-line t -50)))
+    ;; This turns both modes off in the buffer.
+    (hl-line-mode 'toggle)
+    (should-not (hl-line-tests-highlight first))))
 
 (provide 'hl-line-tests)
 

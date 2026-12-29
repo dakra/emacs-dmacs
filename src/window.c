@@ -4657,6 +4657,8 @@ make_window (void)
   wset_start (w, Fmake_marker ());
   wset_pointm (w, Fmake_marker ());
   wset_old_pointm (w, Fmake_marker ());
+  w->current_line_beg = Fmake_marker ();
+  w->current_line_end = Fmake_marker ();
   wset_vertical_scroll_bar_type (w, Qt);
   wset_horizontal_scroll_bar_type (w, Qt);
   wset_cursor_type (w, Qt);
@@ -5840,6 +5842,8 @@ Signal an error when WINDOW is the only window on its frame.  */)
 	  unchain_marker (XMARKER (w->pointm));
 	  unchain_marker (XMARKER (w->old_pointm));
 	  unchain_marker (XMARKER (w->start));
+	  unchain_marker (XMARKER (w->current_line_beg));
+	  unchain_marker (XMARKER (w->current_line_end));
 	  wset_buffer (w, Qnil);
 	  /* Add WINDOW to table of dead windows so when killing a buffer
 	     WINDOW mentions, all references to that buffer can be removed
@@ -8285,6 +8289,8 @@ delete_all_child_windows (Lisp_Object window)
       unchain_marker (XMARKER (w->pointm));
       unchain_marker (XMARKER (w->old_pointm));
       unchain_marker (XMARKER (w->start));
+      unchain_marker (XMARKER (w->current_line_beg));
+      unchain_marker (XMARKER (w->current_line_end));
       /* Since combination limit makes sense for an internal windows
 	 only, we use this slot to save the buffer for the sake of
 	 possible resurrection in Fset_window_configuration.  */

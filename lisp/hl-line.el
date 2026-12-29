@@ -38,14 +38,14 @@
 
 ;; You probably don't really want to use the global mode; if the
 ;; cursor is difficult to spot, try changing its color, relying on
-;; `blink-cursor-mode' or both.  The hookery used might affect
-;; response noticeably on a slow machine.  The local mode may be
-;; useful in non-editing buffers such as Gnus or PCL-CVS though.
+;; `blink-cursor-mode' or both.  The local mode may be useful in
+;; non-editing buffers such as Gnus or PCL-CVS though.
 
-;; An overlay is used.  In the non-sticky cases, this overlay is
-;; active only on the selected window.  A hook is added to
-;; `post-command-hook' to activate the overlay and move it to the line
-;; about point.
+;; Redisplay does the highlighting, as `redisplay--current-line' tells
+;; it.  In buffers that set `hl-line-range-function', an overlay is used
+;; instead.  In the non-sticky cases, this overlay is active only on the
+;; selected window.  A hook is added to `post-command-hook' to activate
+;; the overlay and move it to the line about point.
 
 ;; You could make variable `global-hl-line-mode' buffer-local and set
 ;; it to nil to avoid highlighting specific buffers, when the global
@@ -58,15 +58,25 @@
 ;;; Code:
 
 (defvar-local hl-line-overlay nil
-  "Overlay used by Hl-Line mode to highlight the current line.")
+  "Overlay used by Hl-Line mode if `hl-line-range-function' is non-nil.")
 
 (defvar-local global-hl-line-overlay nil
-  "Overlay used by Global-Hl-Line mode to highlight the current line.")
+  "Overlay used by Global-Hl-Line mode if `hl-line-range-function' is non-nil.")
 
 (defvar global-hl-line-overlays nil
   "Overlays used by Global-Hl-Line mode in various buffers.
 Global-Hl-Line keeps displaying one overlay in each buffer
 when `global-hl-line-sticky-flag' is non-nil.")
+
+(defun hl-line--set-current-line (spec)
+  "Make redisplay highlight the current line of the buffer.
+SPEC is a value for `redisplay--current-line'."
+  (unless (equal spec redisplay--current-line)
+    ;; Redisplay notices other changes itself.
+    (when (and spec redisplay--current-line
+               (not (equal (nth 2 spec) (nth 2 redisplay--current-line))))
+      (force-window-update (current-buffer)))
+    (setq redisplay--current-line spec)))
 
 (defgroup hl-line nil
   "Highlight the current line."
@@ -96,7 +106,10 @@ Used only when the value of `global-hl-line-sticky-flag' is `window'."
 	     (when (overlayp hl-line-overlay)
 	       (overlay-put hl-line-overlay 'face hl-line-face))
 	     (when (overlayp global-hl-line-overlay)
-	       (overlay-put global-hl-line-overlay 'face hl-line-face))))))
+	       (overlay-put global-hl-line-overlay 'face hl-line-face))
+	     (when redisplay--current-line
+	       (hl-line--set-current-line
+		(cons hl-line-face (cdr redisplay--current-line))))))))
 
 (defcustom hl-line-sticky-flag t
   "Non-nil means the HL-Line mode highlight appears in all windows.
@@ -124,14 +137,10 @@ For that, use `global-hl-line-sticky-flag'."
 Otherwise Global Hl-Line mode will highlight only in the selected
 window.
 
-The value t affects only the case when the current buffer is displayed
-in several windows - then the current line of the selected window
-is indicated in non-selected windows.
-
-If the value is `all', the Global HL-Line mode affects all windows.
-This means that even when point moves in a non-selected window
-that displays another buffer, the new position will be updated
-to highlight the current line of other buffers.
+If the value is t or `all', the other windows highlight the line with
+the point of their buffer.  In buffers that set `hl-line-range-function',
+t updates the highlight only while the buffer is current, and `all' also
+when point moves in a non-selected window.
 
 If the value is `window', then instead of highlighting the line
 with buffer's point, the Global HL-Line mode highlights the line
@@ -171,7 +180,9 @@ This variable is expected to be made buffer-local by modes.")
   "Most recently visited buffer in which Hl-Line mode is enabled.")
 
 (defcustom hl-line-overlay-priority -50
-  "Priority used on the overlay used by hl-line."
+  "Priority of the highlight of the current line.
+It determines which other faces hide the highlight, like the property
+`priority' of an overlay."
   :type 'integer
   :version "28.1"
   :group 'hl-line)
@@ -216,22 +227,39 @@ line about point in the selected window only."
     ol))
 
 (defun hl-line-highlight ()
-  "Activate the Hl-Line overlay on the current line."
-  (if hl-line-mode	; Might be changed outside the mode function.
-      (progn
-        (unless (overlayp hl-line-overlay)
-          (setq hl-line-overlay (hl-line-make-overlay))) ; To be moved.
-        (overlay-put hl-line-overlay
-                     'window (unless hl-line-sticky-flag (selected-window)))
-	(hl-line-move hl-line-overlay)
-        (hl-line-maybe-unhighlight))
-    (hl-line-unhighlight)))
+  "Highlight the current line for Hl-Line mode."
+  (cond
+   ((not hl-line-mode)	; Might be changed outside the mode function.
+    (hl-line-unhighlight))
+   (hl-line-range-function
+    (hl-line--set-current-line nil)
+    (unless (overlayp hl-line-overlay)
+      (setq hl-line-overlay (hl-line-make-overlay))) ; To be moved.
+    (overlay-put hl-line-overlay
+                 'window (unless hl-line-sticky-flag (selected-window)))
+    (hl-line-move hl-line-overlay)
+    (hl-line-maybe-unhighlight))
+   (t
+    (hl-line--delete-overlay)
+    (hl-line--set-current-line
+     (list hl-line-face (and hl-line-sticky-flag t)
+           hl-line-overlay-priority))
+    (hl-line-maybe-unhighlight))))
 
-(defun hl-line-unhighlight ()
-  "Deactivate the Hl-Line overlay on the current line."
+(defun hl-line--delete-overlay ()
+  "Delete the Hl-Line overlay."
   (when (overlayp hl-line-overlay)
     (delete-overlay hl-line-overlay)
     (setq hl-line-overlay nil)))
+
+(defun hl-line-unhighlight ()
+  "Don't highlight the current line for Hl-Line mode."
+  (hl-line--delete-overlay)
+  (hl-line--set-current-line nil)
+  ;; Global Hl-Line mode can still highlight it.
+  (when global-hl-line-mode
+    (mapc #'global-hl-line-window-redisplay
+          (get-buffer-window-list nil t t))))
 
 (defun hl-line-maybe-unhighlight ()
   "Maybe deactivate the Hl-Line overlay on the current line.
@@ -244,7 +272,7 @@ such overlays in all buffers except the current one."
                (not (eq curbuf hlob))
                (not (minibufferp)))
       (with-current-buffer hlob
-        (hl-line-unhighlight)))
+        (hl-line--delete-overlay)))
     (when (and (overlayp hl-line-overlay)
                (eq (overlay-buffer hl-line-overlay) curbuf))
       (setq hl-line-overlay-buffer curbuf))))
@@ -262,53 +290,54 @@ If `global-hl-line-sticky-flag' is customized to `window',
 then instead of highlighting the line with buffer's point,
 this mode highlights the line with window's point that might differ from
 the buffer's point when the buffer is displayed in multiple windows.
-In this case this mode uses the function
-`global-hl-line-window-redisplay' on `pre-redisplay-functions'.
-
-Global-Hl-Line mode uses the function `global-hl-line-highlight'
-on `post-command-hook'."
+This mode uses the function `global-hl-line-window-redisplay' on
+`pre-redisplay-functions'.  For buffers that set `hl-line-range-function',
+it also uses the function `global-hl-line-highlight' or
+`global-hl-line-highlight-all' on `post-command-hook', unless
+`global-hl-line-sticky-flag' is `window'."
   :global t
   :group 'hl-line
-  (if global-hl-line-mode
-      (cond
-       ((eq global-hl-line-sticky-flag 'window)
-        (add-hook 'pre-redisplay-functions
-                  #'global-hl-line-window-redisplay))
-       (t
-        ;; In case `kill-all-local-variables' is called.
-        (add-hook 'change-major-mode-hook #'global-hl-line-unhighlight)
-        (global-hl-line-highlight-all)
-        (add-hook 'post-command-hook (if (eq global-hl-line-sticky-flag 'all)
-                                         #'global-hl-line-highlight-all
-                                       #'global-hl-line-highlight))))
-    (cond
-     ((eq global-hl-line-sticky-flag 'window)
-      (remove-hook 'pre-redisplay-functions
-                   #'global-hl-line-window-redisplay)
-      (walk-windows (lambda (window)
-                      (redisplay--unhighlight-overlay-function
-                       (window-parameter window 'hl-line-overlay))
-                      (set-window-parameter window 'hl-line-overlay nil))
-                    t t))
-     (t
-      (global-hl-line-unhighlight-all)
-      (remove-hook 'post-command-hook #'global-hl-line-highlight)
-      (remove-hook 'post-command-hook #'global-hl-line-highlight-all)
-      (remove-hook 'change-major-mode-hook #'global-hl-line-unhighlight)))))
+  (cond
+   (global-hl-line-mode
+    (add-hook 'pre-redisplay-functions #'global-hl-line-window-redisplay)
+    ;; The hook runs only for windows that change.
+    (walk-windows #'global-hl-line-window-redisplay nil t)
+    (unless (eq global-hl-line-sticky-flag 'window)
+      ;; In case `kill-all-local-variables' is called.
+      (add-hook 'change-major-mode-hook #'global-hl-line-unhighlight)
+      (global-hl-line-highlight-all)
+      (add-hook 'post-command-hook (if (eq global-hl-line-sticky-flag 'all)
+                                       #'global-hl-line-highlight-all
+                                     #'global-hl-line-highlight))))
+   (t
+    (remove-hook 'pre-redisplay-functions #'global-hl-line-window-redisplay)
+    (walk-windows (lambda (window)
+                    (redisplay--unhighlight-overlay-function
+                     (window-parameter window 'hl-line-overlay))
+                    (set-window-parameter window 'hl-line-overlay nil))
+                  t t)
+    (global-hl-line-unhighlight-all)
+    (remove-hook 'post-command-hook #'global-hl-line-highlight)
+    (remove-hook 'post-command-hook #'global-hl-line-highlight-all)
+    (remove-hook 'change-major-mode-hook #'global-hl-line-unhighlight))))
 
 (defun global-hl-line-highlight ()
-  "Highlight the current line in the current window."
-  (when (and global-hl-line-mode ; Might be changed outside the mode function.
+  "Highlight the current line in the current window with an overlay.
+This is for buffers that set `hl-line-range-function'."
+  (when (and (or hl-line-range-function global-hl-line-overlays)
+             global-hl-line-mode ; Might be changed outside the mode function.
              (buffer-match-p global-hl-line-buffers (current-buffer)))
     (unless (window-minibuffer-p)
-      (unless (overlayp global-hl-line-overlay)
-        (setq global-hl-line-overlay (hl-line-make-overlay))) ; To be moved.
-      (unless (member global-hl-line-overlay global-hl-line-overlays)
-	(push global-hl-line-overlay global-hl-line-overlays))
-      (overlay-put global-hl-line-overlay 'window
-		   (unless global-hl-line-sticky-flag
-		     (selected-window)))
-      (hl-line-move global-hl-line-overlay)
+      (if (not hl-line-range-function)
+          (global-hl-line--delete-overlay)
+        (unless (overlayp global-hl-line-overlay)
+          (setq global-hl-line-overlay (hl-line-make-overlay))) ; To be moved.
+        (unless (member global-hl-line-overlay global-hl-line-overlays)
+          (push global-hl-line-overlay global-hl-line-overlays))
+        (overlay-put global-hl-line-overlay 'window
+                     (unless global-hl-line-sticky-flag
+                       (selected-window)))
+        (hl-line-move global-hl-line-overlay))
       (global-hl-line-maybe-unhighlight))))
 
 (defun global-hl-line-highlight-all ()
@@ -318,11 +347,17 @@ on `post-command-hook'."
                     (global-hl-line-highlight)))
                 nil t))
 
-(defun global-hl-line-unhighlight ()
-  "Deactivate the Global-Hl-Line overlay on the current line."
+(defun global-hl-line--delete-overlay ()
+  "Delete the Global-Hl-Line overlay."
   (when (overlayp global-hl-line-overlay)
     (delete-overlay global-hl-line-overlay)
     (setq global-hl-line-overlay nil)))
+
+(defun global-hl-line-unhighlight ()
+  "Don't highlight the current line for Global-Hl-Line mode."
+  (global-hl-line--delete-overlay)
+  (unless hl-line-mode
+    (hl-line--set-current-line nil)))
 
 (defun global-hl-line-maybe-unhighlight ()
   "Maybe deactivate the Global-Hl-Line overlay on the current line.
@@ -341,31 +376,41 @@ all such overlays in all buffers except the current one."
         global-hl-line-overlays))
 
 (defun global-hl-line-unhighlight-all ()
-  "Deactivate all Global-Hl-Line overlays."
-  (mapc (lambda (ov)
-	  (let ((ovb (overlay-buffer ov)))
-	    (when (bufferp ovb)
-		(with-current-buffer ovb
-		  (global-hl-line-unhighlight)))))
-	global-hl-line-overlays)
+  "Don't highlight the current line of any buffer for Global-Hl-Line mode."
+  (dolist (buffer (buffer-list))
+    (with-current-buffer buffer
+      (global-hl-line-unhighlight)))
   (setq global-hl-line-overlays nil))
 
 
 (defun global-hl-line-window-redisplay (window)
-  "Highlight the overlay that indicates the line with window's point."
-  (let ((rol (window-parameter window 'hl-line-overlay)))
-    (with-current-buffer (window-buffer window)
-      (if (buffer-match-p global-hl-line-buffers (current-buffer))
-          (let* ((bounds (save-excursion
-                           (goto-char (window-point window))
-                           (if hl-line-range-function
-                               (funcall hl-line-range-function)
-                             (cons (line-beginning-position)
-                                   (line-beginning-position 2)))))
-                 (new (redisplay--highlight-overlay-function
-                       (car bounds) (cdr bounds) window rol
-                       (if (eq window (selected-window))
-                           'hl-line 'hl-line-nonselected))))
+  "Highlight the current line in WINDOW for Global-Hl-Line mode."
+  (with-current-buffer (window-buffer window)
+    (let ((rol (window-parameter window 'hl-line-overlay))
+          (enabled (and global-hl-line-mode
+                        (or (eq global-hl-line-sticky-flag 'window)
+                            (not (window-minibuffer-p window)))
+                        (buffer-match-p global-hl-line-buffers
+                                        (current-buffer))))
+          bounds)
+      (unless hl-line-mode
+        (hl-line--set-current-line
+         (and enabled
+              (not hl-line-range-function)
+              (if (eq global-hl-line-sticky-flag 'window)
+                  '(hl-line hl-line-nonselected (nil . 100))
+                (list hl-line-face (and global-hl-line-sticky-flag t)
+                      hl-line-overlay-priority)))))
+      (if (and enabled
+               hl-line-range-function
+               (eq global-hl-line-sticky-flag 'window)
+               (setq bounds (save-excursion
+                              (goto-char (window-point window))
+                              (funcall hl-line-range-function))))
+          (let ((new (redisplay--highlight-overlay-function
+                      (car bounds) (cdr bounds) window rol
+                      (if (eq window (selected-window))
+                          'hl-line 'hl-line-nonselected))))
             (unless (equal new rol)
               (set-window-parameter window 'hl-line-overlay new)))
         (redisplay--unhighlight-overlay-function rol)))))
