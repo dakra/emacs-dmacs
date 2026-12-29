@@ -1618,11 +1618,11 @@ gfx_update_begin (struct frame *f)
      back.)  Clear the place of the larger one at the start of this same
      update; the update then redraws the real rows on top, all within one
      present, so nothing flashes.  Rows above that place can be up to
-     date, so that the update does not redraw them.  A frame that uses the
-     minibuffer window of another frame has no such strip.  */
-  if (FRAME_HAS_MINIBUF_P (f))
+     date, so that the update does not redraw them.  This is about the
+     window at the bottom of F, also while F reads in a child frame.  */
+  if (WINDOWP (FRAME_OWN_MINI_WINDOW (f)))
     {
-      struct window *mini = XWINDOW (FRAME_MINIBUF_WINDOW (f));
+      struct window *mini = XWINDOW (FRAME_OWN_MINI_WINDOW (f));
       int mh = WINDOW_PIXEL_HEIGHT (mini);
       if (st->last_mini_height > 0 && mh != st->last_mini_height)
         {

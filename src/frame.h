@@ -1055,6 +1055,10 @@ default_pixels_per_inch_y (void)
   (WINDOWP (f->minibuffer_window)				\
    && XFRAME (XWINDOW (f->minibuffer_window)->frame) == f)
 
+/* The mini window below the root window of frame F, or nil.  F shows it
+   also while it reads in the minibuffer window of a child frame.  */
+#define FRAME_OWN_MINI_WINDOW(f) (XWINDOW (FRAME_ROOT_WINDOW (f))->next)
+
 /* Scale factor of frame F.  */
 #if defined HAVE_NS
 # define FRAME_SCALE_FACTOR(f) (FRAME_NS_P (f) ? ns_frame_scale_factor (f) : 1)
@@ -1515,6 +1519,7 @@ extern bool frame_inhibit_resize (struct frame *, bool, Lisp_Object);
 extern void adjust_frame_size (struct frame *, int, int, int, bool,
 			       Lisp_Object);
 extern Lisp_Object mouse_position (bool);
+extern void fset_minibuffer_window (struct frame *, Lisp_Object);
 extern void frame_size_history_plain (struct frame *, Lisp_Object);
 extern void frame_size_history_extra (struct frame *, Lisp_Object,
 				      int, int, int, int, int, int);

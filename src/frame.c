@@ -84,7 +84,7 @@ fset_buffer_predicate (struct frame *f, Lisp_Object val)
 {
   f->buffer_predicate = val;
 }
-static void
+void
 fset_minibuffer_window (struct frame *f, Lisp_Object val)
 {
   f->minibuffer_window = val;
@@ -836,11 +836,10 @@ adjust_frame_size (struct frame *f, int new_text_width, int new_text_height,
      margin may have been already set to new values.  */
   struct window *r = XWINDOW (FRAME_ROOT_WINDOW (f));
   int old_inner_width = WINDOW_PIXEL_WIDTH (r);
+  Lisp_Object mini = FRAME_OWN_MINI_WINDOW (f);
   int old_inner_height
     = (WINDOW_PIXEL_HEIGHT (r)
-       + ((FRAME_HAS_MINIBUF_P (f) && !FRAME_MINIBUF_ONLY_P (f))
-	  ? WINDOW_PIXEL_HEIGHT (XWINDOW (FRAME_MINIBUF_WINDOW (f)))
-	  : 0));
+       + (WINDOWP (mini) ? WINDOW_PIXEL_HEIGHT (XWINDOW (mini)) : 0));
   int new_inner_width, new_inner_height;
   int old_text_cols = FRAME_COLS (f);
   int old_text_lines = FRAME_LINES (f);
@@ -1358,6 +1357,14 @@ make_frame_without_minibuffer (Lisp_Object mini_window, KBOARD *kb,
       mini_window
 	= XFRAME (KVAR (kb, Vdefault_minibuffer_frame))->minibuffer_window;
     }
+
+  /* A frame that reads in the minibuffer window of a child frame uses it
+     only until the text is read.  Take the window of its own.  */
+  struct frame *parent
+    = FRAME_PARENT_FRAME (WINDOW_XFRAME (XWINDOW (mini_window)));
+  if (parent && EQ (mini_window, parent->minibuffer_window)
+      && WINDOWP (FRAME_OWN_MINI_WINDOW (parent)))
+    mini_window = FRAME_OWN_MINI_WINDOW (parent);
 
   fset_minibuffer_window (f, mini_window);
   store_frame_param (f, Qminibuffer, mini_window);
@@ -2063,6 +2070,8 @@ do_switch_frame (Lisp_Object frame, int track, int for_deletion, Lisp_Object nor
   selected_frame = frame;
 
   if (f->select_mini_window_flag
+      /* A child frame of F can have the minibuffer window.  */
+      && EQ (WINDOW_FRAME (XWINDOW (f->minibuffer_window)), frame)
       && !NILP (Fminibufferp (XWINDOW (f->minibuffer_window)->contents, Qt)))
     fset_selected_window (f, f->minibuffer_window);
   f->select_mini_window_flag = false;
@@ -2626,6 +2635,11 @@ delete_dependent_frames (struct frame *f, Lisp_Object force,
   bool nochild = !FRAME_PARENT_FRAME (f);
 
   XSETFRAME (frame, f);
+  use_own_minibuffer_window (f);
+  if (FRAME_PARENT_FRAME (f) && FRAME_HAS_MINIBUF_P (f)
+      && EQ (f->minibuffer_window, FRAME_PARENT_FRAME (f)->minibuffer_window))
+    use_own_minibuffer_window (FRAME_PARENT_FRAME (f));
+
   /* Softly delete all frames with this frame as their parent frame or
      as their `delete-before' frame parameter value.  */
   FOR_EACH_FRAME (frames, frame1)
@@ -3118,10 +3132,14 @@ delete_frame (Lisp_Object frame, Lisp_Object force)
 	      && kb == FRAME_KBOARD (f1))
 	    {
 	      frame_on_same_kboard = frame1;
-	      if (FRAME_HAS_MINIBUF_P (f1))
+	      /* The minibuffer of a child frame is the last choice.  */
+	      if ((FRAME_HAS_MINIBUF_P (f1)
+		   /* It can be reading in that of a child frame.  */
+		   || WINDOWP (FRAME_OWN_MINI_WINDOW (f1)))
+		  && (!FRAME_PARENT_FRAME (f1) || NILP (frame_with_minibuf)))
 		{
 		  frame_with_minibuf = frame1;
-		  if (FRAME_MINIBUF_ONLY_P (f1))
+		  if (FRAME_MINIBUF_ONLY_P (f1) && !FRAME_PARENT_FRAME (f1))
 		    break;
 		}
 	    }

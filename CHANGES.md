@@ -674,6 +674,12 @@ branch `dmacs`.
 
 ## Editing and commands
 
+- **Show the minibuffer in a child frame while completing**:
+  `minibuffer-popup-mode` puts the minibuffer over the text, at the top, in
+  the center or at the bottom of the window or the frame.  It works with
+  Vertico, Icomplete, Consult and Embark, because it is the minibuffer itself.
+  For other uses, `read-minibuffer-window-function` returns the minibuffer
+  window in which to read.
 - **Add multiple cursors**: `C->` and `C-<` add cursors at the next and
   previous match, `M-s m` at all matches and `C-<mouse-1>` where you click;
   `C-v` and `M-v` then go from one to the next.  The buffer menu moves from

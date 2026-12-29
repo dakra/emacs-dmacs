@@ -30,6 +30,9 @@ Replacing with a Perl-compatible regexp, with a preview while you type:
   [Regexps](#regexps).
 - **A preview in `query-replace`**: `M-%` shows the result while you type,
   see [Search and replace](#search-and-replace).
+- **Completion in a popup**: `M-x minibuffer-popup-mode` shows the minibuffer
+  over the text, also with Vertico, see
+  [Minibuffer in a popup](#minibuffer-in-a-popup).
 - **Text that wraps at a column** instead of the window edge, also centered:
   `M-x text-area-width-mode`, see [Narrow text](#narrow-text).
 - **More than 100 fixes and speed-ups** in Emacs itself, over 20 of them for
@@ -425,6 +428,25 @@ search and replace; `M-s` does the same, however the prompt was opened:
 
 `(setopt query-replace-live nil)` brings back a prompt for each of the two,
 and `query-replace-show-preview` says what the preview looks like.
+
+## Minibuffer in a popup
+
+With `minibuffer-popup-mode`, a command that reads with completion does so in
+a child frame over the text.  The minibuffer itself is there, so Vertico,
+Icomplete, Marginalia, Consult and Embark work as usual.  By default, the
+popup is at the bottom of the selected window.  To see `M-x` in the middle of
+the frame, at 80% of its width, and translucent popups:
+
+```elisp
+(setq minibuffer-popup-commands
+      '((execute-extended-command (frame . center) 0.8)))
+(setopt minibuffer-popup-parameters
+        '((left-fringe . 4) (right-fringe . 4) (alpha-background . 70)))
+(minibuffer-popup-mode)
+```
+
+A command without a position in this list, such as `(find-file)`, uses the
+ordinary minibuffer.  Text terminals do so for all commands.
 
 ## Narrow text
 
