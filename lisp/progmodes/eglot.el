@@ -3038,14 +3038,48 @@ buffer."
 (defvar-local eglot--recent-changes nil
   "Recent buffer changes as collected by `eglot--before-change'.")
 
+(defun eglot--complete-change ()
+  "Complete the newest element of `eglot--recent-changes' if necessary.
+A command that changes nothing, such as `upcase-word' on a word in upper
+case, and a change that the user quits can run `before-change-functions'
+but not `after-change-functions'."
+  (pcase (car-safe eglot--recent-changes)
+    (`(,lsp-beg ,lsp-end (,b-beg . ,_) (,b-end . ,b-end-marker))
+     (cl-incf eglot--docver)
+     (setcar eglot--recent-changes
+             `(,lsp-beg ,lsp-end ,(- b-end b-beg)
+                        ,(eglot--widening
+                          (buffer-substring-no-properties b-beg
+                                                          b-end-marker)))))))
+
 (cl-defmethod jsonrpc-connection-ready-p ((_server eglot-lsp-server) _what)
   "Tell if SERVER is ready for WHAT in current buffer."
   (and (cl-call-next-method) (not (cl-minusp eglot--docver)) (not eglot--recent-changes)))
 
 (defvar-local eglot--change-idle-timer nil "Idle timer for didChange signals.")
 
+(defun eglot--schedule-didChange ()
+  "Send the recent changes when Emacs is idle."
+  ;; JT@2025-11-14: Not 100% sure an idle timer is right to coalesce
+  ;; multiple edits into a single didChange notification.  It allows,
+  ;; for example, user to modify the buffer in one place, spend
+  ;; arbitrary time in quick successive movement and edit again.  Only
+  ;; after the idle delay will the change be sent.  A regular timer
+  ;; would be simpler would notify the server to start processing
+  ;; changes sooner.
+  (when eglot--change-idle-timer (cancel-timer eglot--change-idle-timer))
+  (let ((buf (current-buffer)))
+    (setq eglot--change-idle-timer
+          (run-with-idle-timer
+           eglot-send-changes-idle-time
+           nil (lambda () (eglot--when-live-buffer buf
+                            (when eglot--managed-mode
+                              (eglot--signal-textDocument/didChange)
+                              (setq eglot--change-idle-timer nil))))))))
+
 (defun eglot--before-change (beg end)
   "Hook onto `before-change-functions' with BEG and END."
+  (eglot--complete-change)
   (when (listp eglot--recent-changes)
     ;; Records BEG and END, crucially convert them into LSP
     ;; (line/char) positions before that information is lost (because
@@ -3056,7 +3090,8 @@ buffer."
             ,(eglot--pos-to-lsp-position end)
             (,beg . ,(copy-marker beg nil))
             (,end . ,(copy-marker end t)))
-          eglot--recent-changes)))
+          eglot--recent-changes))
+  (eglot--schedule-didChange))
 
 (defvar eglot--send-changes-hook '()
   "Internal hook for doing things when the document changes.")
@@ -3092,22 +3127,7 @@ Records BEG, END and PRE-CHANGE-LENGTH locally."
                `(,lsp-beg ,lsp-end ,pre-change-length
                           ,(buffer-substring-no-properties beg end)))))
     (_ (setf eglot--recent-changes :emacs-messup)))
-  ;; JT@2025-11-14: Not 100% sure an idle timer is right to coalesce
-  ;; multiple edits into a single didChange notification.  It allows,
-  ;; for example, user to modify the buffer in one place, spend
-  ;; arbitrary time in quick successive movement and edit again.  Only
-  ;; after the idle delay will the change be sent.  A regular timer
-  ;; would be simpler would notify the server to start processing
-  ;; changes sooner.
-  (when eglot--change-idle-timer (cancel-timer eglot--change-idle-timer))
-  (let ((buf (current-buffer)))
-    (setq eglot--change-idle-timer
-          (run-with-idle-timer
-           eglot-send-changes-idle-time
-           nil (lambda () (eglot--when-live-buffer buf
-                            (when eglot--managed-mode
-                              (eglot--signal-textDocument/didChange)
-                              (setq eglot--change-idle-timer nil))))))))
+  (eglot--schedule-didChange))
 
 (defvar-local eglot-workspace-configuration ()
   "Configure LSP servers specifically for a given project.
@@ -3213,6 +3233,7 @@ When called interactively, use the currently active server"
 
 (defun eglot--signal-textDocument/didChange ()
   "Send textDocument/didChange to server."
+  (eglot--complete-change)
   (when eglot--recent-changes
     (let* ((server (eglot--current-server-or-lose))
            (sync-capability (eglot-server-capable :textDocumentSync))

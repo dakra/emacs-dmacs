@@ -1911,6 +1911,57 @@ Painting it takes less than five times as long as the first chunk."
         (should (< (funcall time (car (last chunks 2)))
                    (* 5 (funcall time (car chunks)))))))))
 
+(ert-deftest eglot-test-incomplete-changes ()
+  "Test changes that run only `before-change-functions'."
+  (with-temp-buffer
+    (insert "FOO bar\n\nlast")
+    (add-hook 'before-change-functions #'eglot--before-change nil t)
+    (add-hook 'after-change-functions #'eglot--after-change nil t)
+    (let ((text (buffer-string)))
+      (cl-letf (((symbol-function 'eglot--current-server-or-lose) #'ignore)
+                ((symbol-function 'eglot-server-capable) (lambda (&rest _) 2))
+                ((symbol-function 'eglot--VersionedTextDocumentIdentifier)
+                 #'ignore)
+                ((symbol-function 'jsonrpc--call-deferred) #'ignore)
+                ((symbol-function 'jsonrpc-notify)
+                 (lambda (_server _method params)
+                   (setq text
+                         (with-temp-buffer
+                           (insert text)
+                           (cl-loop
+                            for change across (plist-get params :contentChanges)
+                            for (beg . end) = (eglot-range-region
+                                               (plist-get change :range))
+                            do (should (= (- end beg)
+                                          (plist-get change :rangeLength)))
+                            (delete-region beg end)
+                            (goto-char beg)
+                            (insert (plist-get change :text)))
+                           (buffer-string))))))
+        (cl-flet ((sync ()
+                    (should (memq eglot--change-idle-timer timer-idle-list))
+                    (eglot--signal-textDocument/didChange)
+                    (should-not eglot--recent-changes)
+                    (should (equal text (buffer-string)))))
+          (goto-char (point-min))
+          (upcase-word 1)
+          (sync)
+          (goto-char (point-min))
+          (upcase-word 1)
+          (upcase-word 1)
+          (insert "x")
+          (sync)
+          (condition-case nil
+              (combine-change-calls (point-min) (point-max)
+                (goto-char (point-min))
+                (insert-before-markers ";; ")
+                (signal 'quit nil))
+            (quit nil))
+          (goto-char (point-max))
+          (insert "y")
+          (sync))))
+    (cancel-timer eglot--change-idle-timer)))
+
 (provide 'eglot-tests)
 
 ;; Local Variables:
