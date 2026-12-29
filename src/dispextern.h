@@ -2554,6 +2554,10 @@ struct it
      thus we need at most 16 bytes here.  */
   Lisp_Object ctl_chars[16];
 
+  /* A copy of ctl_chars while a line or wrap prefix is displayed, which can
+     have control characters too.  */
+  Lisp_Object saved_ctl_chars[16];
+
   /* Initial buffer or string position of the iterator, before skipping
      over display properties and invisible text.  */
   struct display_pos start;
@@ -2625,6 +2629,12 @@ struct it
       struct {
 	Lisp_Object object;
       } xwidget;
+      /* method == GET_FROM_DISPLAY_VECTOR */
+      struct {
+	Lisp_Object *dpvec, *dpend;
+	int dpvec_char_len, dpvec_face_id, saved_face_id;
+	bool ellipsis_p;
+      } display_vector;
     } u;
 
     /* Current text and display positions.  */

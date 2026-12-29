@@ -7494,8 +7494,16 @@ push_it (struct it *it, struct text_pos *position)
     case GET_FROM_XWIDGET:
       p->u.xwidget.object = it->object;
       break;
-    case GET_FROM_BUFFER:
     case GET_FROM_DISPLAY_VECTOR:
+      p->u.display_vector.dpvec = it->dpvec;
+      p->u.display_vector.dpend = it->dpend;
+      p->u.display_vector.dpvec_char_len = it->dpvec_char_len;
+      p->u.display_vector.dpvec_face_id = it->dpvec_face_id;
+      p->u.display_vector.saved_face_id = it->saved_face_id;
+      p->u.display_vector.ellipsis_p = it->ellipsis_p;
+      memcpy (it->saved_ctl_chars, it->ctl_chars, sizeof it->ctl_chars);
+      break;
+    case GET_FROM_BUFFER:
     case GET_FROM_STRING:
     case GET_FROM_C_STRING:
       break;
@@ -7637,14 +7645,25 @@ pop_it (struct it *it)
       }
       break;
     case GET_FROM_DISPLAY_VECTOR:
-      if (it->s)
-	it->method = GET_FROM_C_STRING;
-      else if (STRINGP (it->string))
-	it->method = GET_FROM_STRING;
+      it->object = STRINGP (it->string) ? it->string : it->w->contents;
+      if (it->current.dpvec_index > 0 || p->u.display_vector.ellipsis_p)
+	{
+	  /* A line or wrap prefix ends, and the display vector goes on.  */
+	  it->dpvec = p->u.display_vector.dpvec;
+	  it->dpend = p->u.display_vector.dpend;
+	  it->dpvec_char_len = p->u.display_vector.dpvec_char_len;
+	  it->dpvec_face_id = p->u.display_vector.dpvec_face_id;
+	  it->saved_face_id = p->u.display_vector.saved_face_id;
+	  it->ellipsis_p = p->u.display_vector.ellipsis_p;
+	  memcpy (it->ctl_chars, it->saved_ctl_chars, sizeof it->ctl_chars);
+	}
       else
 	{
-	  it->method = GET_FROM_BUFFER;
-	  it->object = it->w->contents;
+	  /* Nothing of the character has been displayed yet.  */
+	  it->face_id = p->u.display_vector.saved_face_id;
+	  it->method = (it->s ? GET_FROM_C_STRING
+			: STRINGP (it->string) ? GET_FROM_STRING
+			: GET_FROM_BUFFER);
 	}
       break;
     case GET_FROM_C_STRING:
@@ -25673,8 +25692,13 @@ push_prefix_prop (struct it *it, Lisp_Object prop, int from_buffer)
   /* We need to save the current buffer/string position, so it will be
      restored by pop_it, because iterate_out_of_display_property
      depends on that being set correctly, but some situations leave
-     it->position not yet set when this function is called.  */
-  push_it (it, &pos);
+     it->position not yet set when this function is called.  The ellipsis
+     of invisible buffer text has a position before the current one.  */
+  push_it (it, (it->method == GET_FROM_DISPLAY_VECTOR && it->ellipsis_p
+		&& !STRINGP (it->string)
+		? NULL : &pos));
+  it->dpvec = NULL;
+  it->current.dpvec_index = -1;
 
   /* The glyph of a stretch or image prefix gets this string as its object,
      so its position must be one in the string.  */
