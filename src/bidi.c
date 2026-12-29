@@ -1037,6 +1037,26 @@ bidi_shelve_cache (void)
   return databuf;
 }
 
+/* Return true if BIDI_IT or a character in the cache stands for text whose
+   `display' property has changed since.  */
+bool
+bidi_display_changed_p (struct bidi_it *bidi_it)
+{
+  if (bidi_it->nchars > 1
+      && (compute_display_string_end (bidi_it->charpos, &bidi_it->string,
+				      bidi_it->w)
+	  != bidi_it->charpos + bidi_it->nchars))
+    return true;
+  /* The characters in the cache have no valid `string' and `w'.  */
+  for (ptrdiff_t i = bidi_cache_start; i < bidi_cache_idx; i++)
+    if (bidi_cache[i].nchars > 1
+	&& (compute_display_string_end (bidi_cache[i].charpos,
+					&bidi_it->string, bidi_it->w)
+	    != bidi_cache[i].charpos + bidi_cache[i].nchars))
+      return true;
+  return false;
+}
+
 /* Restore the cache state from a copy stashed away by
    bidi_shelve_cache, and free the buffer used to stash that copy.
    JUST_FREE means free the buffer, but don't restore the
