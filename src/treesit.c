@@ -1478,9 +1478,12 @@ treesit_record_change_1 (ptrdiff_t start_byte, ptrdiff_t old_end_byte,
 	     otherwise we would miss updating the clipped part.  Plus,
 	     when inserting in narrowed region, the narrowed region
 	     will grow to accommodate the new text, so this is the
-	     correct behavior.  (Bug#61369).  */
-	  ptrdiff_t new_end_offset = (max (visible_beg, new_end_byte)
-				      - visible_beg);
+	     correct behavior.  (Bug#61369).  A change before
+	     VISIBLE_BEG only moves the visible region.  */
+	  ptrdiff_t new_end_offset = (old_end_byte < visible_beg
+				      ? 0
+				      : (max (visible_beg, new_end_byte)
+					 - visible_beg));
 	  eassert (start_offset <= old_end_offset);
 	  eassert (start_offset <= new_end_offset);
 
