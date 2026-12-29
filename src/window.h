@@ -97,6 +97,9 @@ struct cursor_pos
   int hpos, vpos;
 };
 
+/* The largest number of colors of indent guides by level.  */
+enum { MAX_GUIDE_COLORS = 8 };
+
 struct window
   {
     /* This is for Lisp; the terminal code does not refer to it.  */
@@ -379,6 +382,54 @@ struct window
     unsigned long secondary_cursor_color;
 
 #endif /* HAVE_WINDOW_SYSTEM */
+
+    /* The indent guides that the window shows, see indent-guides.c.  */
+    struct indent_guides
+    {
+      /* Columns between two guides, or 0 if the window shows none.  */
+      int spacing;
+
+      /* The character that shows them on a text terminal.  */
+      int character;
+
+      /* On a graphical display, the offset of a guide from the left edge
+	 of its column, its width, and whether it is dashed.  */
+      int offset, width;
+      bool dashed;
+
+      /* The number of faces that give guides a color for each level.  */
+      int ncolors;
+
+      /* The faces and colors of ordinary guides, the current guide and
+	 those outside of the scope, for each of these faces.  Without any,
+	 only the first ones are used.  */
+      struct guide_look
+      {
+	int face_id;
+	unsigned long color;
+
+	/* The same on text with the background color `other_background',
+	   which is not that of the default face.  */
+	int other_face_id;
+	unsigned long other_color, other_background;
+      } looks[3][MAX_GUIDE_COLORS];
+
+      /* The colors that these come from.  */
+      unsigned long source[6 + MAX_GUIDE_COLORS];
+
+      /* The value of `indent-guides-scope-only'.  */
+      bool scope_only;
+
+      /* Changes with the members above.  */
+      unsigned char look;
+
+      /* The scope of the line that starts at `scope_line', and the
+	 state of the buffer when it was found.  If there is no scope,
+	 `scope_end' is 0.  */
+      ptrdiff_t scope_line, scope_beg, scope_end, scope_begv, scope_zv;
+      modiff_count scope_modiff;
+      struct buffer *scope_buffer;
+    } indent_guides;
 
     /* Width of left and right fringes, in pixels.
        A value of -1 means use frame values.  */

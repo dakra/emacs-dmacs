@@ -1057,6 +1057,32 @@ assign_row (struct glyph_row *to, struct glyph_row *from)
 }
 
 
+/* Copy row VPOS of the current matrix of W to the desired matrix and
+   return the copy, for a change of a row that redisplay has kept.  */
+
+struct glyph_row *
+copy_current_row (struct window *w, int vpos)
+{
+  struct glyph_row *from = MATRIX_ROW (w->current_matrix, vpos);
+  struct glyph_row *to = MATRIX_ROW (w->desired_matrix, vpos);
+
+  prepare_desired_row (w, to, false);
+  for (int area = LEFT_MARGIN_AREA; area < LAST_AREA; ++area)
+    {
+      eassert (from->used[area] <= to->glyphs[area + 1] - to->glyphs[area]);
+      memcpy (to->glyphs[area], from->glyphs[area],
+	      from->used[area] * sizeof *from->glyphs[area]);
+      to->used[area] = from->used[area];
+    }
+  to->hash = from->hash;
+  copy_row_except_pointers (to, from);
+  to->mouse_face_p = false;
+  /* scrolling_window needs a desired matrix with all rows.  */
+  w->desired_matrix->no_scrolling_p = true;
+  return to;
+}
+
+
 /* Test whether the glyph memory of the glyph row WINDOW_ROW, which is
    a row in a window matrix, is a slice of the glyph memory of the
    glyph row FRAME_ROW which is a row in a frame glyph matrix.  Value

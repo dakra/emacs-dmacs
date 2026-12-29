@@ -2364,6 +2364,7 @@ android_emacs_init (int argc, char **argv, char *dump_file)
 #endif
       syms_of_window ();
       syms_of_xdisp ();
+      syms_of_indent_guides ();
       syms_of_sqlite ();
       syms_of_font ();
 #ifdef HAVE_WINDOW_SYSTEM

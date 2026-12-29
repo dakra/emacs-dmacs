@@ -2682,6 +2682,49 @@ non-nil, and for the lines that `text-area-border' specifies."
   :group 'basic-faces
   :group 'display-fill-column-indicator)
 
+(defface indent-guide
+  '((((type tty) (class color) (min-colors 256) (background light))
+     :foreground "grey70")
+    (((type tty) (class color) (min-colors 256)) :foreground "grey40")
+    (((type tty)) :inherit shadow))
+  "Face for indent guides.
+On a graphical display, only the `:background' attribute is meaningful:
+it is the color of the guides.  If it is unspecified or that of the default
+face, the color is between the default background and the background of the
+`highlight' face, or the default foreground if that face has none.  On text
+with another background, such as the region, it differs from that background
+by as much.  See `indent-guides-mode'.
+
+This face has no effect if `indent-guides-depth-faces' is non-nil."
+  :version "32.1"
+  :group 'basic-faces
+  :group 'indent-guides)
+
+(defface indent-guide-current
+  '((t))
+  "Face for the indent guide that `indent-guides-highlight' specifies.
+On a graphical display, only the `:background' attribute is meaningful.
+If it is unspecified or that of the default face, the color is between that
+of the `indent-guide' face and the default foreground, or it is the one that
+`indent-guides-depth-faces' has for the level."
+  :version "32.1"
+  :group 'basic-faces
+  :group 'indent-guides)
+
+(defface indent-guide-outside
+  '((((type tty) (class color) (min-colors 256) (background light))
+     :foreground "grey85")
+    (((type tty) (class color) (min-colors 256)) :foreground "grey25")
+    (((type tty)) :inherit shadow))
+  "Face for indent guides outside of the scope of point.
+On a graphical display, only the `:background' attribute is meaningful.
+If it is unspecified or that of the default face, the color has 40 percent
+of that of the `indent-guide' face, or of the one that
+`indent-guides-depth-faces' leads to, and 60 percent of the background."
+  :version "32.1"
+  :group 'basic-faces
+  :group 'indent-guides)
+
 (defface escape-glyph
   '((((background dark)) :foreground "cyan")
     ;; See the comment in minibuffer-prompt for

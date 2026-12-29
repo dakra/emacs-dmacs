@@ -2502,6 +2502,7 @@ count from zero at the left margin.
 * Relative Indent::       Indent the current line based on previous lines.
 * Indent Tabs::           Adjustable, typewriter-like tab stops.
 * Motion by Indent::      Move to first non-blank character.
+* Indent Guides::         Vertical lines in the indentation.
 @end menu
 
 @node Primitive Indent
@@ -2898,6 +2899,40 @@ This command moves point forward @var{arg} lines and then to the first
 nonblank character on that line.  If @var{arg} is omitted or
 @code{nil}, it defaults to 1.
 @end deffn
+
+@node Indent Guides
+@subsection Indent Guides
+@cindex indent guides
+
+  Redisplay can show vertical lines in the indentation of the lines of a
+buffer.  The minor mode @code{indent-guides-mode} turns them on
+(@pxref{Indent Convenience,,, emacs, The GNU Emacs Manual}).  They are not
+part of the buffer or its text properties.
+
+@defvar indent-guides
+This buffer-local variable is the number of columns between two guides, or
+@code{nil} for no guides.  The first guide is at that column.  If the
+variable is @code{nil}, @code{indent-guides-mode} sets it to the offset of
+the major mode.  It knows the variables of some modes of Emacs, and those
+whose names begin with that of the major mode, like
+@code{python-indent-offset}, @code{lua-indent-level} or
+@code{sh-basic-offset}.  Other major modes can set @code{standard-indent}
+buffer-locally, which it uses if it finds no such variable.
+@end defvar
+
+@defvar indent-guides-scope-function
+The value of this buffer-local variable is a function that returns the
+scope of point as a cons cell @w{@code{(@var{beg} . @var{end})}} of buffer
+positions, or @code{nil} if there is none.  Its argument is the position
+of the first character after the indentation of the line of point.  Guides
+on lines outside of the scope, and guides to the left of its first line,
+have the face @code{indent-guide-outside}.
+
+Redisplay calls the function at least when point is on another line than
+before, or when the text or the narrowing has changed.  The function should
+be fast, and it must not change the buffer.  @code{indent-guides-mode} sets
+this variable in buffers with a tree-sitter parser.
+@end defvar
 
 @node Case Changes
 @section Case Changes

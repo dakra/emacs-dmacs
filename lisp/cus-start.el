@@ -873,6 +873,32 @@ since it could result in memory overflow and make Emacs crash."
               "27.1"
               :safe ,(lambda (value) (or (characterp value) (null value))))
              (composition-break-at-point display boolean "29.1")
+	     ;; indent-guides.c
+	     (indent-guides
+	      indent-guides
+	      (choice (const :tag "None" nil)
+		      (natnum :tag "Number of columns"))
+	      "32.1"
+	      :safe ,(lambda (value) (or (null value) (natnump value))))
+	     (indent-guides-highlight
+	      indent-guides
+	      (choice (const :tag "On all lines" depth)
+		      (const :tag "On the lines of the block" block)
+		      (const :tag "None" nil))
+	      "32.1")
+	     (indent-guides-dashed indent-guides boolean "32.1")
+	     (indent-guides-depth-faces indent-guides (repeat face) "32.1")
+	     (indent-guides-flat-brackets
+	      indent-guides
+	      (set (const :tag "Parentheses" ?\()
+		   (const :tag "Square brackets" ?\[)
+		   (const :tag "Braces" ?\{))
+	      "32.1")
+	     (indent-guides-scope-only indent-guides boolean "32.1")
+	     (indent-guides-character
+	      indent-guides
+	      (choice (const :tag "Default" nil) character)
+	      "32.1")
 	     ;; xfaces.c
 	     (scalable-fonts-allowed
               display (choice (const :tag "Don't allow scalable fonts" nil)

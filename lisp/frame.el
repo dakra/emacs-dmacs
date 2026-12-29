@@ -3747,14 +3747,23 @@ Offer NUMBER as default value, if it is a natural number."
         display-fill-column-indicator
         display-fill-column-indicator-column
         display-fill-column-indicator-character
+        indent-guides
+        indent-guides-scope-function
         bidi-paragraph-direction
         bidi-display-reordering
         bidi-inhibit-bpa))
 
 ;; Update all windows when the default value changes.
-(add-variable-watcher 'text-area-border
-                      (lambda (_symbol _value _operation where)
-                        (force-window-update where)))
+(dolist (var '(text-area-border
+               indent-guides-highlight
+               indent-guides-dashed
+               indent-guides-depth-faces
+               indent-guides-flat-brackets
+               indent-guides-scope-only
+               indent-guides-character))
+  (add-variable-watcher var
+                        (lambda (_symbol _value _operation where)
+                          (force-window-update where))))
 
 (defun frame-hide-title-bar-when-maximized (frame)
   "Hide the title bar if FRAME is maximized.

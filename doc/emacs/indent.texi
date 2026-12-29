@@ -267,6 +267,117 @@ by default.  To toggle this minor mode, type @kbd{M-x
 electric-indent-mode}.  To toggle the mode in a single buffer,
 use @kbd{M-x electric-indent-local-mode}.
 
+@cindex indent guides
+@cindex mode, Indent Guides
+@findex indent-guides-mode
+@vindex indent-guides
+  Indent Guides mode shows vertical lines, the @dfn{indent guides}, in
+the indentation of each line, at every level above that of its text.
+Blank lines have them too, and so do continuation lines in Visual Wrap
+Prefix mode (@pxref{Continuation Lines}).  The buffer-local variable
+@code{indent-guides} is the number of columns between two of them; if it
+is @code{nil}, the mode sets it to the number of columns that the major
+mode indents by.  If that changes later, turn the mode on again.  To use
+the guides in programming modes, add the mode to a hook:
+
+@lisp
+(add-hook 'prog-mode-hook #'indent-guides-mode)
+@end lisp
+
+@noindent
+Text that is aligned with an open bracket on a line above is one level
+deeper than that line, however far to the right it is.  An open brace or
+square bracket at the end of a line starts a block like any other.  Text
+that is aligned after the start of a comment like @code{/* @dots{} */} is
+not deeper than the comment.
+
+@vindex indent-guides-flat-brackets
+  A bracket inside of a bracket is one more level.  To have guides only
+for the outermost one, set @code{indent-guides-flat-brackets} to a list of
+the brackets that this should apply to.  If a line leaves several brackets
+open, the last one counts.  Everything inside of such a bracket has guides
+for one level only, so list just those that do not enclose whole blocks of
+code in the language.  For example, for Python:
+
+@lisp
+(add-hook 'python-base-mode-hook
+          (lambda ()
+            (setq-local indent-guides-flat-brackets '(?\( ?\[ ?\@{))))
+@end lisp
+
+@vindex indent-guides-highlight
+  The guide of the text at point stands out.  On a line next to a
+deeper block, it is the guide of that block, if the text of the line
+begins in the column of that guide.  The user option
+@code{indent-guides-highlight} says on which lines: on all that have a
+guide at this level (@code{depth}, the default), or only on the lines
+around point (@code{block}).  With @code{nil}, no guide stands out.
+
+@vindex indent-guides-scope-nodes
+@vindex indent-guides-scope-lines
+  If the major mode uses tree-sitter (@pxref{Parser-based Font Lock}),
+guides that do not belong to the function, type or statement around point,
+or in YAML to the block or list item, are dim.  An empty line belongs to the
+text above it, and so does a blank line that is indented more than the
+start of the function.  @code{indent-guides-scope-nodes} lists the syntax
+nodes that count for each language, and @code{indent-guides-scope-lines}
+is the number of lines that they need to have.  An entry without nodes
+turns this off for a language, and the value @code{nil} for all of them:
+
+@lisp
+(require 'indent-guides)
+(add-to-list 'indent-guides-scope-nodes '(yaml))
+@end lisp
+
+@noindent
+A change of @code{indent-guides-scope-nodes} takes effect when the mode is
+turned on again.
+
+@vindex indent-guides-scope-only
+  If @code{indent-guides-scope-only} is non-@code{nil}, those guides are
+hidden instead of dim.  There are none at all then while point is outside
+of all functions and statements.  This has no effect in languages that
+@code{indent-guides-scope-nodes} does not list, and in major modes that do
+not use tree-sitter.
+
+@vindex indent-guides-dashed
+@vindex indent-guides-character
+  The faces @code{indent-guide}, @code{indent-guide-current} and
+@code{indent-guide-outside} specify the colors.  On graphical displays,
+the background of a face is the color of the line, and the lines are
+dashed unless @code{indent-guides-dashed} is @code{nil}; the one that
+stands out is always solid.  On text terminals, the guides consist of the
+character @code{indent-guides-character}, in the foreground of the face.
+Without a background, the lines get their colors from the theme.  For
+example, this sets the brightness of the guides outside of the function
+around point.  Choose a color between that of the background, here a black
+one, and that of the other guides:
+
+@lisp
+(custom-set-faces
+ '(indent-guide-outside ((((type graphic)) :background "gray20")
+                         (t :foreground "gray30"))))
+@end lisp
+
+@vindex indent-guides-depth-faces
+  For guides whose color depends on their level, set the user option
+@code{indent-guides-depth-faces} to a list of up to eight faces, for
+example those of Outline mode:
+
+@lisp
+(require 'outline)
+(setopt indent-guides-depth-faces
+        '(outline-1 outline-2 outline-3 outline-4
+          outline-5 outline-6 outline-7 outline-8))
+@end lisp
+
+@noindent
+The foreground of the first face is for the first guide of a line, and so
+on; deeper guides start again with the first face.  On graphical displays,
+the guides are paler than these colors, except for the one that stands
+out.  The backgrounds of @code{indent-guide-current} and
+@code{indent-guide-outside} take precedence, if they have one.
+
 @node Code Alignment
 @section Code Alignment
 @cindex code alignment
