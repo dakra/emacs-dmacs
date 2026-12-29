@@ -346,6 +346,10 @@ struct window
 
 #ifdef HAVE_WINDOW_SYSTEM
 
+    /* The face of the fringes as last drawn, which can be remapped in
+       the buffer.  */
+    int fringe_face_id;
+
     /* Cursor type of last cursor drawn on the window.  */
     enum text_cursor_kinds phys_cursor_type;
 
