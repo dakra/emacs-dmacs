@@ -163,9 +163,9 @@ COOKIE should be the return value from that function."
 		    (and (eq (car-safe updated-entries) (car cookie))
 			 (null (cdr updated-entries))))
 	    (setq face-remapping-alist
-		  (remq remapping face-remapping-alist))
-	    ;; Force redisplay of this buffer.
-	    (force-mode-line-update))
+		  (remq remapping face-remapping-alist)))
+	  ;; Force redisplay of this buffer.
+	  (force-mode-line-update)
 	  (cdr cookie))))))
 
 ;;;###autoload
