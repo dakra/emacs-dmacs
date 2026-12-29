@@ -2805,9 +2805,7 @@ window widths from pixel widths."
 	 (root-size (window-size root horizontal t))
 	 ;; We have to care about the minibuffer window only if it
 	 ;; appears together with the root window on this frame.
-	 (mini (let ((mini (minibuffer-window frame)))
-		 (and (eq (window-frame mini) frame)
-		      (not (eq mini root)) mini)))
+	 (mini (window-next-sibling root))
 	 (mini-size (and mini (window-size mini horizontal t))))
     ;; We round the line/column sizes of windows here to the nearest
     ;; integer.  In some cases this can make windows appear _larger_

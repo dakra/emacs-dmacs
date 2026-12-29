@@ -2753,6 +2753,28 @@ calling @code{fit-mini-frame-to-buffer}, a function that behaves like
 leading or trailing empty lines from the buffer text.
 @end defopt
 
+@defvar read-minibuffer-window-function
+If this is non-@code{nil}, Emacs calls it without arguments before it
+reads text in the minibuffer.  The function returns the minibuffer
+window to use for this read, for example the window of a minibuffer-only
+child frame (@pxref{Child Frames}).  The selected frame uses it as its
+minibuffer window until the text is read.  If the function returns
+@code{nil}, the frame uses its own minibuffer window.
+
+The frame of the window can be invisible.  Then a buffer-local function
+in @code{resize-mini-frames} can show it once its size is known.  When
+the text is read, Emacs hides the frame if it was invisible or is a child
+frame.
+
+Text in the window of a child frame stays there when another frame is
+selected, whatever the value of @code{minibuffer-follows-selected-frame}
+(@pxref{Basic Minibuffer,,, emacs, The GNU Emacs Manual}).
+
+This variable applies to every minibuffer that is entered while it is
+bound, also to a recursive one.  A function for a single read should set
+it to @code{nil} when it is called.
+@end defvar
+
 
 @node Minibuffer Contents
 @section Minibuffer Contents

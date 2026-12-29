@@ -193,12 +193,44 @@ zip_minibuffer_stacks (Lisp_Object dest_window, Lisp_Object source_window)
   unblock_input ();
 }
 
+/* Return true if frame F reads in the minibuffer window of a child frame
+   of it, or if it is such a child frame.  */
+
+static bool
+minibuffer_in_child_frame_p (struct frame *f)
+{
+  if (!WINDOW_LIVE_P (f->minibuffer_window))
+    return false;
+  struct frame *child = WINDOW_XFRAME (XWINDOW (f->minibuffer_window));
+  struct frame *parent = FRAME_PARENT_FRAME (child);
+  return (parent && (f == child || f == parent)
+	  && EQ (parent->minibuffer_window, f->minibuffer_window));
+}
+
+/* If frame F uses the minibuffer window of a child frame of it, let it use
+   its own one again, and move the minibuffers there.  */
+
+void
+use_own_minibuffer_window (struct frame *f)
+{
+  Lisp_Object window = FRAME_OWN_MINI_WINDOW (f);
+
+  if (WINDOWP (window) && !EQ (window, f->minibuffer_window)
+      && minibuffer_in_child_frame_p (f))
+    {
+      if (minibuf_level)
+	zip_minibuffer_stacks (window, f->minibuffer_window);
+      fset_minibuffer_window (f, window);
+    }
+}
+
 /* If `minibuffer_follows_selected_frame' is t, or we're about to
    delete a frame which potentially "contains" minibuffers, move them
    from the old frame to the to-be-selected frame.  This function is
    intended to be called from `do_switch_frame' in frame.c.  OF is the
    old frame, FRAME is the to-be-selected frame, and FOR_DELETION is true
-   if OF is about to be deleted.  */
+   if OF is about to be deleted.  Minibuffers in a child frame stay with
+   their parent frame.  */
 void
 move_minibuffers_onto_frame (struct frame *of, Lisp_Object frame,
                              bool for_deletion)
@@ -207,7 +239,11 @@ move_minibuffers_onto_frame (struct frame *of, Lisp_Object frame,
 
   minibuf_window = f->minibuffer_window;
   if (!(minibuf_level
-	&& (for_deletion || minibuf_follows_frame () || FRAME_INITIAL_P (of))))
+	&& (for_deletion
+	    || (minibuf_follows_frame ()
+		&& !minibuffer_in_child_frame_p (of)
+		&& !minibuffer_in_child_frame_p (f))
+	    || FRAME_INITIAL_P (of))))
     return;
   if (FRAME_LIVE_P (f)
       && !EQ (f->minibuffer_window, of->minibuffer_window)
@@ -263,6 +299,74 @@ without invoking the usual minibuffer commands.  */)
 }
 
 
+/* Undo use_other_minibuffer_window.  ARG is a list of the frame, its own
+   minibuffer window, the other window, and whether to hide the frame of
+   the latter.  */
+
+static void
+restore_minibuffer_window (Lisp_Object arg)
+{
+  Lisp_Object frame = XCAR (arg), window = Fnth (make_fixnum (1), arg);
+  Lisp_Object other = Fnth (make_fixnum (2), arg);
+  struct frame *f = XFRAME (frame);
+
+  if (FRAME_LIVE_P (f) && WINDOW_LIVE_P (window))
+    fset_minibuffer_window (f, window);
+  if (WINDOW_LIVE_P (other))
+    {
+      Lisp_Object other_frame = WINDOW_FRAME (XWINDOW (other));
+
+      if (FRAME_LIVE_P (f) && WINDOW_LIVE_P (window))
+	{
+	  /* A minibuffer from a deleted frame can have come here.  */
+	  if (live_minibuffer_p (XWINDOW (other)->contents))
+	    zip_minibuffer_stacks (window, other);
+	  if (EQ (MB_frame, other_frame))
+	    MB_frame = WINDOW_FRAME (XWINDOW (window));
+	}
+      if (!NILP (Fnth (make_fixnum (3), arg)))
+	{
+	  if (EQ (other_frame, selected_frame) && FRAME_LIVE_P (f))
+	    do_switch_frame (frame, 0, 0, Qt);
+	  Fmake_frame_invisible (other_frame, Qt);
+	}
+    }
+  choose_minibuf_frame ();
+}
+
+/* Make the selected frame use the minibuffer window that
+   `read-minibuffer-window-function' returns until the current binding is
+   undone.  Return true if there is such a window.  */
+
+static bool
+use_other_minibuffer_window (void)
+{
+  if (NILP (Vread_minibuffer_window_function))
+    return false;
+
+  specpdl_ref count = SPECPDL_INDEX ();
+  record_unwind_current_buffer ();
+  Lisp_Object window = calln (Vread_minibuffer_window_function);
+  unbind_to (count, Qnil);
+
+  struct frame *f = SELECTED_FRAME ();
+  if (!WINDOW_LIVE_P (window) || !MINI_WINDOW_P (XWINDOW (window))
+      || EQ (window, f->minibuffer_window))
+    return false;
+
+  struct frame *other = WINDOW_XFRAME (XWINDOW (window));
+  bool hide = FRAME_PARENT_FRAME (other) || !FRAME_VISIBLE_P (other);
+  record_unwind_protect (restore_minibuffer_window,
+			 list4 (selected_frame, f->minibuffer_window, window,
+				hide ? Qt : Qnil));
+  /* Messages appear in the other window now: give the place of a message
+     of several lines back to the text.  */
+  resize_mini_window (XWINDOW (f->minibuffer_window), true);
+  fset_minibuffer_window (f, window);
+  return true;
+}
+
+
 /* Actual minibuffer invocation.  */
 
 static void read_minibuf_unwind (void);
@@ -668,6 +772,8 @@ read_minibuf (Lisp_Object map, Lisp_Object initial, Lisp_Object prompt,
       return unbind_to (count, val);
     }
 
+  bool other_window = use_other_minibuffer_window ();
+
   /* Ensure now that the latest minibuffer has been created and pushed
      onto Vminibuffer_list before incrementing minibuf_level, in case
      a hook called during the minibuffer creation calls
@@ -690,7 +796,9 @@ read_minibuf (Lisp_Object map, Lisp_Object initial, Lisp_Object prompt,
       && !EQ (XWINDOW (XFRAME (selected_frame)->minibuffer_window)->frame,
 	      MB_frame)
       && minibuf_moves_frame_when_opened ()
-      && (!minibuf_follows_frame ()))
+      && (!minibuf_follows_frame ())
+      && !minibuffer_in_child_frame_p (XFRAME (selected_frame))
+      && !minibuffer_in_child_frame_p (XFRAME (MB_frame)))
     {
       struct frame *of = XFRAME (MB_frame);
 
@@ -726,7 +834,8 @@ read_minibuf (Lisp_Object map, Lisp_Object initial, Lisp_Object prompt,
 
   /* If the minibuffer is on an iconified or invisible frame,
      make it visible now.  */
-  Fmake_frame_visible (mini_frame);
+  if (!other_window)
+    Fmake_frame_visible (mini_frame);
 
   if (minibuffer_auto_raise)
     Fraise_frame (mini_frame);
@@ -848,6 +957,9 @@ read_minibuf (Lisp_Object map, Lisp_Object initial, Lisp_Object prompt,
   Fselect_window (minibuf_window, Qnil);
   XWINDOW (minibuf_window)->hscroll = 0;
   XWINDOW (minibuf_window)->suspend_auto_hscroll = 0;
+  /* The time stamp belongs to the text of the previous buffer.  Without
+     it, redisplay fits the window to the new text.  */
+  XWINDOW (minibuf_window)->last_modified = 0;
 
   /* Erase the buffer.  */
   {
@@ -2566,6 +2678,21 @@ For example, `eval-expression' uses this.  */);
 	       doc: /* If this is non-nil, `read-buffer' does its work by calling this function.
 The function is called with the arguments passed to `read-buffer'.  */);
   Vread_buffer_function = Qnil;
+
+  DEFVAR_LISP ("read-minibuffer-window-function",
+	       Vread_minibuffer_window_function,
+    doc: /* If non-nil, a function that returns the minibuffer window to read in.
+Emacs calls it without arguments before it reads text in the minibuffer.
+The selected frame uses the window that the function returns as its
+minibuffer window until the text is read.  If the function returns nil,
+the frame uses its own minibuffer window.  In the window of a child frame,
+the text stays there when you select another frame, whatever the value of
+`minibuffer-follows-selected-frame'.
+
+The frame of the window can be invisible, so that a function in
+`resize-mini-frames' can show it when its size is known.  When the text is
+read, Emacs hides the frame if it was invisible or is a child frame.  */);
+  Vread_minibuffer_window_function = Qnil;
 
   DEFVAR_LISP ("minibuffer-follows-selected-frame", minibuffer_follows_selected_frame,
                doc: /* t means the active minibuffer always displays on the selected frame.

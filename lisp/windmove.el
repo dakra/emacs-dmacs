@@ -358,6 +358,9 @@ movement is relative to."
      (t (error "Invalid direction of movement: %s" dir)))))
 
 
+(declare-function minibuffer-popup--window-in-direction "minibuffer-popup"
+                  (direction window next))
+
 ;; Rewritten on 2013-12-13 using `window-in-direction'.  After the
 ;; pixelwise change the old approach didn't work any more.  martin
 (defun windmove-find-other-window (dir &optional arg window)
@@ -367,8 +370,12 @@ WINDOW must be a live window and defaults to the selected one.
 Optional ARG, if negative, means to use the right or bottom edge of
 WINDOW as reference position, instead of `window-point'; if positive,
 use the left or top edge of WINDOW as reference point."
-  (window-in-direction dir window windmove-allow-all-windows
-                       arg windmove-wrap-around t))
+  (let ((next (window-in-direction dir window windmove-allow-all-windows
+                                   arg windmove-wrap-around t)))
+    (if (bound-and-true-p minibuffer-popup-mode)
+        (minibuffer-popup--window-in-direction
+         dir (or window (selected-window)) next)
+      next)))
 
 ;; Selects the window that's hopefully at the location returned by
 ;; `windmove-find-other-window', or screams if there's no window there.

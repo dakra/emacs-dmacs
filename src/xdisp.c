@@ -13776,15 +13776,18 @@ resize_mini_window (struct window *w, bool exact_p)
 		     BUF_BEGV_BYTE (XBUFFER (w->contents)));
 
   /* Nil means don't try to resize.  */
-  if ((NILP (Vresize_mini_windows)
-       && (NILP (resize_mini_frames) || !FRAME_MINIBUF_ONLY_P (f)))
+  if ((NILP (Vresize_mini_windows) && !FRAME_MINIBUF_ONLY_P (f))
       || (FRAME_X_P (f) && FRAME_OUTPUT_DATA (f) == NULL))
     return false;
 
   if (FRAME_MINIBUF_ONLY_P (f))
     {
+      specpdl_ref count = SPECPDL_INDEX ();
+      record_unwind_current_buffer ();
+      set_buffer_internal (XBUFFER (w->contents));
       if (!NILP (resize_mini_frames))
 	dsafe_call1 (Qwindow__resize_mini_frame, WINDOW_FRAME (w));
+      unbind_to (count, Qnil);
     }
   else
     {
@@ -18527,6 +18530,7 @@ redisplay_internal (void)
      the update may have been preempted, so display the echo area
      again here.  Checking message_cleared_p captures the case that
      the echo area should be cleared.  */
+  bool message_displayed_p = false;
   if ((!NILP (echo_area_buffer[0]) && !display_last_displayed_message_p)
       || (!NILP (echo_area_buffer[1]) && display_last_displayed_message_p)
       || (message_cleared_p
@@ -18548,10 +18552,14 @@ redisplay_internal (void)
 	 the echo area.  */
       if (!display_last_displayed_message_p)
 	message_cleared_p = false;
+
+      message_displayed_p = !NILP (echo_area_buffer[0]);
     }
-  else if (EQ (selected_window, minibuf_window)
-	   && (current_buffer->clip_changed || window_outdated (w))
-	   && resize_mini_window (w, false))
+
+  if (!message_displayed_p
+      && EQ (selected_window, minibuf_window)
+      && (current_buffer->clip_changed || window_outdated (w))
+      && resize_mini_window (w, false))
     {
       /* Resized active mini-window to fit the size of what it is
          showing if its contents might have changed.  */
