@@ -429,4 +429,23 @@ If the prefix is wider than the line, the rest of the text is truncated."
         (set-window-buffer nil (current-buffer))
         (should (= (cdr (xdisp-tests--text-size 1 (point-max))) 3))))))
 
+(ert-deftest xdisp-tests--mirrored-special-glyphs ()
+  "Special glyphs can have a face and a character with a mirror image."
+  (dolist (slot '(wrap truncation))
+    (let ((standard-display-table (make-display-table))
+          (redisplay-skip-initial-frame nil)
+          (auto-hscroll-mode nil))
+      (set-display-table-slot standard-display-table slot
+                              (make-glyph-code ?\( 'error))
+      (with-temp-buffer
+        (setq truncate-lines (eq slot 'truncation)
+              bidi-paragraph-direction 'right-to-left)
+        (insert (make-string (* 2 (window-width)) ?a))
+        (goto-char (point-min))
+        (save-window-excursion
+          (set-window-buffer nil (current-buffer))
+          (should (redisplay t))
+          (should (= (cdr (xdisp-tests--text-size 1 (point-max)))
+                     (if truncate-lines 1 3))))))))
+
 ;;; xdisp-tests.el ends here
