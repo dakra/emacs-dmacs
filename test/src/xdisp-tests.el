@@ -401,4 +401,32 @@ If the prefix is wider than the line, the rest of the text is truncated."
           (should (= (cdr (xdisp-tests--text-size 1 (point-max)))
                      lines)))))))
 
+(ert-deftest xdisp-tests--display-vector-after-wrap-prefix ()
+  "A `wrap-prefix' does not restart the display of a control character."
+  (let ((width (1- (window-width))))
+    ;; Here "A" and the text after it fill the second line.  With "^" they
+    ;; do not fit.
+    (pcase-dolist (`(,prefix ,rest ,lines)
+                   `((10 ,(- width 11) 2) (,(1- width) 1 3)))
+      (with-temp-buffer
+        (setq wrap-prefix (make-string prefix ?-))
+        (insert (make-string (1- width) ?a) "\C-a" (make-string rest ?b))
+        (save-window-excursion
+          (set-window-buffer nil (current-buffer))
+          (should (= (cdr (xdisp-tests--text-size 1 (point-max)))
+                     lines)))))))
+
+(ert-deftest xdisp-tests--ellipsis-after-wrap-prefix ()
+  "An ellipsis that begins a screen line follows the `wrap-prefix'."
+  (let ((width (1- (window-width))))
+    (with-temp-buffer
+      (setq buffer-invisibility-spec '((hidden . t))
+            wrap-prefix "--")
+      (insert (make-string width ?a) (propertize "x" 'invisible 'hidden)
+              ;; Without the ellipsis, this fits on the second line.
+              (make-string (- width 4) ?b))
+      (save-window-excursion
+        (set-window-buffer nil (current-buffer))
+        (should (= (cdr (xdisp-tests--text-size 1 (point-max))) 3))))))
+
 ;;; xdisp-tests.el ends here
