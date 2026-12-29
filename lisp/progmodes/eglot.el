@@ -3101,31 +3101,23 @@ but not `after-change-functions'."
 Records BEG, END and PRE-CHANGE-LENGTH locally."
   (cl-incf eglot--docver)
   (pcase (car-safe eglot--recent-changes)
-    (`(,lsp-beg ,lsp-end
-                (,b-beg . ,b-beg-marker)
-                (,b-end . ,b-end-marker))
+    (`(,lsp-beg ,lsp-end (,b-beg . ,_) (,b-end . ,_))
      ;; github#259 and github#367: with `capitalize-word' & friends,
      ;; `before-change-functions' records the whole word's `b-beg' and
      ;; `b-end'.  Similarly, when `fill-paragraph' coalesces two
      ;; lines, `b-beg' and `b-end' mark end of first line and end of
      ;; second line, resp.  In both situations, `beg' and `end'
-     ;; received here seemingly contradict that: they will differ by 1
-     ;; and encompass the capitalized character or, in the coalescing
-     ;; case, the replacement of the newline with a space.  We keep
-     ;; both markers and positions to detect and correct this.  In
-     ;; this specific case, we ignore `beg', `len' and
-     ;; `pre-change-len' and send richer information about the region
-     ;; from the markers.  I've also experimented with doing this
-     ;; unconditionally but it seems to break when newlines are added.
-     (if (and (= b-end b-end-marker) (= b-beg b-beg-marker)
-              (or (/= beg b-beg) (/= end b-end)))
-         (setcar eglot--recent-changes
-                 `(,lsp-beg ,lsp-end ,(- b-end-marker b-beg-marker)
-                            ,(buffer-substring-no-properties b-beg-marker
-                                                             b-end-marker)))
-       (setcar eglot--recent-changes
-               `(,lsp-beg ,lsp-end ,pre-change-length
-                          ,(buffer-substring-no-properties beg end)))))
+     ;; received here can span less: the capitalized character or, in
+     ;; the coalescing case, the replacement of the newline with a
+     ;; space.  The server gets the text that is now in the place of
+     ;; the one from `b-beg' to `b-end'.  Its length can differ:
+     ;; `upcase-word' makes "SS" of "ß".
+     (let ((new-end (+ b-end (- end beg pre-change-length))))
+       (if (<= b-beg beg end new-end (point-max))
+           (setcar eglot--recent-changes
+                   `(,lsp-beg ,lsp-end ,(- b-end b-beg)
+                              ,(buffer-substring-no-properties b-beg new-end)))
+         (setf eglot--recent-changes :emacs-messup))))
     (_ (setf eglot--recent-changes :emacs-messup)))
   (eglot--schedule-didChange))
 
