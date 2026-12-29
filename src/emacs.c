@@ -2429,6 +2429,9 @@ android_emacs_init (int argc, char **argv, char *dump_file)
       syms_of_nsfns ();
       syms_of_nsmenu ();
       syms_of_nsselect ();
+#ifdef NS_IMPL_COCOA
+      syms_of_nsnotify ();
+#endif
       syms_of_fontset ();
 #endif /* HAVE_NS */
 #ifdef HAVE_MTL

@@ -3346,6 +3346,70 @@ be exploited as the @code{:replaces-id} parameter to a subsequent call
 to this function.
 @end defun
 
+@cindex desktop notifications, macOS
+On macOS, @code{ns-notifications-notify} displays notifications of the
+system.  Emacs has to run from its app bundle and to use the window
+system; a daemon does so after its first graphical frame.  Before the
+first notification appears, macOS asks the user whether Emacs may display
+any.
+
+@defun ns-notifications-notify &rest params
+This function displays a notification and returns its ID, an integer.
+@var{params} is a list of keywords and values:
+
+@table @code
+@item :title @var{title}
+@itemx :body @var{body}
+@itemx :replaces-id @var{replaces-id}
+These have the same meaning as for @code{notifications-notify}.
+
+@item :urgency @var{urgency}
+If @var{urgency} is @code{low}, the notification makes no sound and is
+only shown in the Notification Center.  Other values have no effect.
+
+@item :sound @var{sound}
+The sound to play: @code{t} for the default sound, or the name of a sound
+of the system or the user, such as @code{"Glass"}.
+
+@item :image-path @var{file}
+The name of a file with an image to show in the notification.
+
+@item :actions (@var{key} @var{title} @var{key} @var{title} @dots{})
+Both @var{key} and @var{title} are strings.  Each pair is shown as a
+button with @var{title}, except for the key @code{"default"}.
+
+@item :reply @var{placeholder}
+If @var{placeholder} is a string, the user can enter a reply.  The string
+is shown in the text field while it is empty.
+
+@item :on-action @var{function}
+Function to call with the ID and the key of the action when the user
+clicks on a button.  The key is @code{"default"} for a click on the
+notification itself, which also activates Emacs.
+
+@item :on-reply @var{function}
+Function to call with the ID and the text that the user entered.
+
+@item :on-close @var{function}
+Function to call with the ID and the symbol @code{dismissed} when the
+user dismisses the notification.
+@end table
+
+Emacs calls at most one of these functions for a notification.
+@end defun
+
+@defun ns-notifications-show-buffer &optional buffer
+This function returns a function for @code{:on-action}.  It selects the
+window that shows @var{buffer}, also on another frame, or else pops to
+@var{buffer}, and gives the frame the input focus.  @var{buffer} defaults
+to the current buffer.
+@end defun
+
+@defun ns-notifications-close id
+This function removes the notification with the given @var{id}, without a
+call of any of the functions above.
+@end defun
+
 @cindex desktop notifications, Android
 When Emacs is built as an Android application package, displaying
 notifications is facilitated by the function

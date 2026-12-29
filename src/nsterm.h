@@ -1210,6 +1210,10 @@ extern void syms_of_nsfns (void);
 extern void syms_of_nsmenu (void);
 extern void syms_of_nsselect (void);
 
+/* From nsnotify.m.  */
+extern void ns_flush_notifications (void);
+extern void syms_of_nsnotify (void);
+
 /* From nsimage.m, needed in image.c.  */
 struct image;
 extern bool ns_can_use_native_image_api (Lisp_Object type);
@@ -1271,6 +1275,7 @@ extern unsigned long ns_get_rgb_color (struct frame *f,
 
 struct input_event;
 extern void ns_init_events (struct input_event *);
+extern void ns_store_event (struct input_event *);
 extern void ns_finish_events (void);
 
 extern double ns_frame_scale_factor (struct frame *);
