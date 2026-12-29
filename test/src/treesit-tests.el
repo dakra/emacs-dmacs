@@ -841,6 +841,25 @@ BODY is the test body."
                (treesit-parser-root-node parser))
               "(document (array (number)))")))))
 
+(ert-deftest treesit-insert-before-narrowing ()
+  "Insert before the last visible region more text than the distance to it."
+  (skip-unless (treesit-language-available-p 'json))
+  (with-temp-buffer
+    (insert "[1,2]\n[3,4]\n[5,6]\n[7,8]\n")
+    (narrow-to-region 13 19)
+    (let ((parser (treesit-parser-create 'json))
+          (numbers (lambda (parser)
+                     (mapcar #'treesit-node-start
+                             (treesit-query-capture
+                              parser '((number) @n) nil nil t)))))
+      (treesit-parser-root-node parser)
+      (widen)
+      (goto-char (point-min))
+      (insert "[\"some\", \"text\"]\n")
+      (should (equal (funcall numbers parser)
+                     (funcall numbers
+                              (treesit-parser-create 'json nil t)))))))
+
 (ert-deftest treesit-cross-boundary ()
   "Tests for cross-boundary edits.
 Cross-boundary means crossing visible_beg and visible_end.  We
