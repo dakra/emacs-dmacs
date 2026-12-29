@@ -1017,8 +1017,15 @@ pgtk_set_parent_frame (struct frame *f, Lisp_Object new_value,
 
       GtkWidget *fixed = FRAME_GTK_WIDGET (f);
 
+      bool visible = gtk_widget_get_visible (FRAME_WIDGET (f));
       GtkAllocation alloc;
       gtk_widget_get_allocation (fixed, &alloc);
+      /* GTK allocates no space for a hidden widget.  */
+      if (!FRAME_VISIBLE_P (f))
+	{
+	  alloc.width = FRAME_PIXEL_WIDTH (f);
+	  alloc.height = FRAME_PIXEL_HEIGHT (f);
+	}
       g_object_ref (fixed);
 
       /* Remember the css provider, and restore it later. */
@@ -1062,14 +1069,20 @@ pgtk_set_parent_frame (struct frame *f, Lisp_Object new_value,
 	  xg_frame_set_char_size (f, FRAME_PIXEL_TO_TEXT_WIDTH (f, alloc.width),
 				  FRAME_PIXEL_TO_TEXT_HEIGHT (f, alloc.height));
 	  gtk_widget_queue_resize (FRAME_WIDGET (f));
-	  gtk_widget_show_all (FRAME_GTK_OUTER_WIDGET (f));
+	  gtk_widget_show (f->output_data.pgtk->vbox_widget);
+	  gtk_widget_show (f->output_data.pgtk->hbox_widget);
+	  gtk_widget_show (fixed);
+	  gtk_widget_realize (fixed);
+	  if (visible)
+	    gtk_widget_show (FRAME_GTK_OUTER_WIDGET (f));
 	}
       else
 	{
 	  GtkWidget *fixed_of_p = FRAME_GTK_WIDGET (p);
+	  gtk_widget_set_visible (fixed, visible);
 	  gtk_fixed_put (GTK_FIXED (fixed_of_p), fixed, f->left_pos, f->top_pos);
 	  gtk_widget_set_size_request (fixed, alloc.width, alloc.height);
-	  gtk_widget_show_all (fixed);
+	  gtk_widget_realize (fixed);
 	}
 
       /* Restore css provider. */

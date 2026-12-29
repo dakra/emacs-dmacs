@@ -1629,7 +1629,7 @@ DEFUN ("x-create-frame", Fx_create_frame, Sx_create_frame, 1, 1, 0,
       g_object_ref (fixed);
       gtk_container_remove (GTK_CONTAINER (whbox_of_f), fixed);
       gtk_fixed_put (GTK_FIXED (fixed_of_p), fixed, f->left_pos, f->top_pos);
-      gtk_widget_show_all (fixed);
+      gtk_widget_realize (fixed);
       g_object_unref (fixed);
 
       gtk_widget_destroy (FRAME_GTK_OUTER_WIDGET (f));
