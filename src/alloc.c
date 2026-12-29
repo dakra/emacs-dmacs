@@ -243,6 +243,9 @@ int number_finalizers_run;
 
 bool gc_in_progress;
 
+/* A signal that arrived during GC and ends Emacs after it, or 0.  */
+int volatile gc_pending_signal;
+
 /* System byte and object counts reported by GC.  */
 
 /* Assume byte counts fit in uintptr_t and object counts fit into
@@ -5869,6 +5872,13 @@ garbage_collect (void)
     }
 
   unbind_to (count, Qnil);
+
+  if (gc_pending_signal)
+    {
+      int sig = gc_pending_signal;
+      gc_pending_signal = 0;
+      raise (sig);
+    }
 
   /* GC is complete: now we can run our finalizer callbacks.  */
   run_finalizers (&doomed_finalizers);
