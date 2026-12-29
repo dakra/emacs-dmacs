@@ -25751,6 +25751,12 @@ handle_line_prefix (struct it *it)
   bool wrap_prop = false;
   int from_buffer;
 
+  /* Fontification can change the prefix.  At the start of a line, it has
+     not run yet.  */
+  if (it->method == GET_FROM_BUFFER && IT_CHARPOS (*it) >= it->stop_charpos
+      && IT_CHARPOS (*it) < it->end_charpos)
+    handle_fontified_prop (it);
+
   if (it->continuation_lines_width > 0)
     {
       prefix = get_line_prefix_it_property (it, Qwrap_prefix, &from_buffer);

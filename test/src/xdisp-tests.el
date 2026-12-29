@@ -353,4 +353,21 @@ not depend on their number."
             (should (eq (current-buffer) buffer))))
       (kill-buffer other))))
 
+(ert-deftest xdisp-tests--line-prefix-from-fontification ()
+  "The prefix of a line is the one that its fontification sets."
+  (dolist (test '((nil "xxx" 4) ("xxx" nil 1)))
+    (with-temp-buffer
+      (insert "\na\n")
+      (when (car test)
+        (put-text-property 2 3 'line-prefix (car test)))
+      (setq-local fontification-functions
+                  (list (lambda (start)
+                          (when (= start 2)
+                            (put-text-property 2 3 'line-prefix (cadr test)))
+                          (put-text-property start (1+ start) 'fontified t))))
+      (save-window-excursion
+        (set-window-buffer nil (current-buffer))
+        (should (= (car (window-text-pixel-size nil 1 (point-max)))
+                   (caddr test)))))))
+
 ;;; xdisp-tests.el ends here
