@@ -10756,7 +10756,14 @@ move_it_in_display_line_to (struct it *it,
 			}
 		    }
 		  else
-		    IT_RESET_X_ASCENT_DESCENT (it);
+		    {
+		      /* A TAB is split, but a double-width character goes
+			 to the next line as a whole.  */
+		      if (it->what == IT_COMPOSITION
+			  || (it->what == IT_CHARACTER && it->c != '\t'))
+			x = x_before_this_char;
+		      IT_RESET_X_ASCENT_DESCENT (it);
+		    }
 
 		  /* If the screen line ends with whitespace (or
 		     wrap-able character), and we are under word-wrap,
