@@ -4739,6 +4739,48 @@ compute_display_string_end (ptrdiff_t charpos, struct bidi_string_data *string,
 			    Fontification
  ***********************************************************************/
 
+/* Bring the bidi iterator of IT to its present buffer position again, from
+   the start of the line.  It takes text with a `display' property as one
+   character and reads ahead, so it is wrong after such a property was
+   removed.  */
+
+static void
+reread_bidi_line (struct it *it)
+{
+  struct bidi_it saved = it->bidi_it;
+  void *saved_cache = bidi_shelve_cache ();
+  ptrdiff_t charpos = IT_CHARPOS (*it), bytepos = IT_BYTEPOS (*it);
+  struct bidi_it *b = &it->bidi_it;
+
+  bidi_init_it (charpos, bytepos, FRAME_WINDOW_P (it->f), b);
+  SET_WITH_NARROWED_BEGV (it, b->charpos,
+			  find_newline_no_quit (charpos, bytepos, -1,
+						&b->bytepos),
+			  it->medium_narrowing_begv);
+  bidi_paragraph_init (saved.paragraph_dir, b, true);
+  do
+    bidi_move_to_visually_next (b);
+  while (b->charpos != charpos && b->ch != '\n' && b->charpos < ZV);
+
+  if (b->charpos == charpos)
+    {
+      /* In a line that separates paragraphs, this is known only from the
+	 newline before it.  */
+      if (!b->new_paragraph)
+	{
+	  b->new_paragraph = saved.new_paragraph;
+	  b->separator_limit = saved.separator_limit;
+	}
+      bidi_unshelve_cache (saved_cache, true);
+    }
+  else
+    {
+      /* The position is inside of text with a new `display' property.  */
+      *b = saved;
+      bidi_unshelve_cache (saved_cache, false);
+    }
+}
+
 /* Handle changes in the `fontified' property of the current buffer by
    calling hook functions from Qfontification_functions to fontify
    regions of text.  */
@@ -4863,7 +4905,14 @@ handle_fontified_prop (struct it *it)
 	 something.  This avoids an endless loop if they failed to
 	 fontify the text for which reason ever.  */
       if (!NILP (Fget_char_property (pos, Qfontified, Qnil)))
-	handled = HANDLED_RECOMPUTE_PROPS;
+	{
+	  handled = HANDLED_RECOMPUTE_PROPS;
+
+	  if (it->bidi_p && !it->bidi_it.first_elt
+	      && IT_CHARPOS (*it) < ZV
+	      && bidi_display_changed_p (&it->bidi_it))
+	    reread_bidi_line (it);
+	}
     }
 
   return handled;
