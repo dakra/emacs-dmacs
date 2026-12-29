@@ -5856,7 +5856,10 @@ scrolling (struct frame *frame)
       old_hash[i] = line_hash_code (frame, MATRIX_ROW (current_matrix, i));
       if (! MATRIX_ROW_ENABLED_P (desired_matrix, i))
 	{
-	  /* This line cannot be redrawn, so don't let scrolling mess it.  */
+	  /* This line cannot be redrawn, so don't let scrolling mess it.
+	     The hash must not be that of another line, or scrolling can
+	     replace this line by the other one.  */
+	  old_hash[i] += (i + 1) * 0x9E3779B1u;
 	  new_hash[i] = old_hash[i];
 	  draw_cost[i] = SCROLL_INFINITY;
 	}
