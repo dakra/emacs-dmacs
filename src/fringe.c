@@ -996,6 +996,16 @@ update_window_fringes (struct window *w, bool keep_current_p)
      as point is restored after this function returns.  */
   specbind (Qinhibit_quit, Qt);
 
+  /* The buffer can have remapped the fringe face.  */
+  struct buffer *oldbuf = current_buffer;
+  set_buffer_internal_1 (XBUFFER (w->contents));
+  int face_id = (NILP (Vface_remapping_alist) ? FRINGE_FACE_ID
+		 : lookup_named_face (w, XFRAME (w->frame), Qfringe, false));
+  set_buffer_internal_1 (oldbuf);
+  bool face_changed_p = face_id != w->fringe_face_id;
+  if (!keep_current_p)
+    w->fringe_face_id = face_id;
+
   if (!MINI_WINDOW_P (w)
       && (ind = BVAR (XBUFFER (w->contents), indicate_buffer_boundaries), !NILP (ind)))
     {
@@ -1321,6 +1331,7 @@ update_window_fringes (struct window *w, bool keep_current_p)
 	  || left_offset != cur->left_fringe_offset
 	  || right_offset != cur->right_fringe_offset
 	  || periodic_p != cur->fringe_bitmap_periodic_p
+	  || face_changed_p
 	  || cur->redraw_fringe_bitmaps_p)
 	{
 	  redraw_p = 1, row->redraw_fringe_bitmaps_p = 1;
