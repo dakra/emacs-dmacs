@@ -4229,8 +4229,8 @@ init_to_row_end (struct it *it, struct window *w, struct glyph_row *row)
   if (init_from_display_pos (it, w, &row->end))
     {
       if (row->continued_p)
-	it->continuation_lines_width
-	  = row->continuation_lines_width + row->pixel_width;
+	/* ROW->pixel_width can include a blank stretch after the text.  */
+	it->continuation_lines_width = (row + 1)->continuation_lines_width;
       CHECK_IT (it);
       /* Initializing IT in the presence of compositions in reordered
 	 rows is tricky: row->end above will generally cause us to
