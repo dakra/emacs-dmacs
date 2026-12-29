@@ -3041,13 +3041,23 @@ mirror_line_dance (struct window *w, int unchanged_at_top, int nlines, int *copy
 	      bool to_inside_window_p
 		= window_to >= 0 && window_to < m->matrix_h;
 
+	      /* If W has no desired row for this line, the frame's desired
+		 row has the glyphs that W shows there now, and
+		 mirror_make_current gives them back to W.  The other data
+		 of the row must not move then.  */
+	      bool keep_p
+		= (to_inside_window_p
+		   && !MATRIX_ROW (w->desired_matrix, window_to)->enabled_p);
+
 	      if (from_inside_window_p && to_inside_window_p)
 		{
 		  /* Do the assignment.  The enabled_p flag is saved
 		     over the assignment because the old redisplay did
 		     that.  */
 		  bool enabled_before_p = m->rows[window_to].enabled_p;
-		  m->rows[window_to] = old_rows[window_from];
+		  m->rows[window_to] = old_rows[keep_p ? window_to : window_from];
+		  memcpy (m->rows[window_to].glyphs, old_rows[window_from].glyphs,
+			  sizeof old_rows->glyphs);
 		  m->rows[window_to].enabled_p = enabled_before_p;
 
 		  /* If frame line is empty, window line is empty, too.  */
@@ -3068,7 +3078,7 @@ mirror_line_dance (struct window *w, int unchanged_at_top, int nlines, int *copy
 		  /* ttn@surf.glug.org: when enabling menu bar using `emacs
 		     -nw', FROM_FRAME sometimes has no associated window.
 		     This check avoids a segfault if W2 is null.  */
-		  if (w2)
+		  if (w2 && !keep_p)
 		    {
 		      m2 = w2->current_matrix;
 		      m2_from = frame_from - m2->matrix_y;
