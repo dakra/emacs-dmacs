@@ -1912,7 +1912,7 @@ Painting it takes less than five times as long as the first chunk."
                    (* 5 (funcall time (car chunks)))))))))
 
 (ert-deftest eglot-test-incomplete-changes ()
-  "Test changes that run only `before-change-functions'."
+  "Test changes that `after-change-functions' reports not or in part."
   (with-temp-buffer
     (insert "FOO bar\n\nlast")
     (add-hook 'before-change-functions #'eglot--before-change nil t)
@@ -1959,7 +1959,15 @@ Painting it takes less than five times as long as the first chunk."
             (quit nil))
           (goto-char (point-max))
           (insert "y")
-          (sync))))
+          (sync)
+          ;; The change starts behind the unchanged "S" and makes the
+          ;; word longer.
+          (insert " Straße end")
+          (sync)
+          (search-backward "S")
+          (upcase-word 1)
+          (sync)
+          (should (string-suffix-p " STRASSE end" text)))))
     (cancel-timer eglot--change-idle-timer)))
 
 (provide 'eglot-tests)
