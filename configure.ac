@@ -2890,6 +2890,9 @@ if test "${HAVE_NS}" = yes; then
   fi
 
   NS_OBJC_OBJ="nsterm.o nsfns.o nsmenu.o nsselect.o nsimage.o $ns_fontfile"
+  if test "${NS_IMPL_COCOA}" = yes; then
+    NS_OBJC_OBJ="$NS_OBJC_OBJ nsnotify.o"
+  fi
 fi
 CFLAGS="$tmp_CFLAGS"
 CPPFLAGS="$tmp_CPPFLAGS"
@@ -7356,7 +7359,8 @@ case "$opsys" in
      libs_nsgui="-framework AppKit"
      if test "$NS_IMPL_COCOA" = "yes"; then
         libs_nsgui="$libs_nsgui -framework IOKit -framework Carbon \
-                    -framework IOSurface -framework QuartzCore"
+                    -framework IOSurface -framework QuartzCore \
+                    -framework UserNotifications"
         if test "$emacs_cv_macosx_12_0" = "yes"; then
 	  libs_nsgui="$libs_nsgui -framework UniformTypeIdentifiers"
 	fi

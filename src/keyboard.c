@@ -4326,7 +4326,7 @@ kbd_buffer_get_event (KBOARD **kbp,
 	  break;
 	}
 
-#ifdef HAVE_ANDROID
+#if defined HAVE_ANDROID || defined NS_IMPL_COCOA
       case NOTIFICATION_EVENT:
         {
 	  kbd_fetch_ptr = next_kbd_event (event);
@@ -4334,7 +4334,7 @@ kbd_buffer_get_event (KBOARD **kbp,
 	  CALLN (Fapply, XCAR (event->ie.arg), XCDR (event->ie.arg));
 	  break;
 	}
-#endif /* HAVE_ANDROID */
+#endif /* HAVE_ANDROID || NS_IMPL_COCOA */
 
       case TOOLKIT_THEME_CHANGED_EVENT:
 	kbd_fetch_ptr = next_kbd_event (event);
@@ -14053,6 +14053,9 @@ init_while_no_input_ignore_events (void)
   events = Fcons (Qthread_event, events);
 #endif
   events = Fcons (Qsleep_event, events);
+#if defined HAVE_ANDROID || defined NS_IMPL_COCOA
+  events = Fcons (Qnotification_event, events);
+#endif
 
   return events;
 }
@@ -14095,6 +14098,11 @@ is_ignored_event (union buffered_input_event *event)
     case SLEEP_EVENT:
       ignore_event = Qsleep_event;
       break;
+#if defined HAVE_ANDROID || defined NS_IMPL_COCOA
+    case NOTIFICATION_EVENT:
+      ignore_event = Qnotification_event;
+      break;
+#endif
     case MONITORS_CHANGED_EVENT:
       ignore_event = Qmonitors_changed;
       break;
@@ -14214,6 +14222,9 @@ This is effective only in `noninteractive' sessions.  */);
 
   DEFSYM (Qtouch_end, "touch-end");
   DEFSYM (Qsleep_event, "sleep-event");
+#if defined HAVE_ANDROID || defined NS_IMPL_COCOA
+  DEFSYM (Qnotification_event, "notification-event");
+#endif
   DEFSYM (Qmonitors_changed, "monitors-changed");
   DEFSYM (Qtoolkit_theme_changed, "toolkit-theme-changed");
 

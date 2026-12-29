@@ -5198,6 +5198,22 @@ check_native_fs (void)
 #endif
 
 
+/* Store EVENT, which comes from another source than a view.  Called on
+   the main thread.  */
+
+void
+ns_store_event (struct input_event *event)
+{
+  if (q_event_ptr)
+    {
+      n_emacs_events_pending++;
+      kbd_buffer_store_event_hold (event, q_event_ptr);
+    }
+  else
+    hold_event (event);
+  ns_send_appdefined (-1);
+}
+
 static int
 ns_read_socket_1 (struct terminal *terminal, struct input_event *hold_quit,
 		  BOOL no_release)
@@ -6309,6 +6325,10 @@ ns_term_shutdown (int sig)
      during dumping.  */
   pool = [[NSAutoreleasePool alloc] init];
   [[NSUserDefaults standardUserDefaults] synchronize];
+#ifdef NS_IMPL_COCOA
+  if (sig == 0 || sig == SIGTERM)
+    ns_flush_notifications ();
+#endif
   [pool release];
 
   /* code not reached in emacs.c after this is called by shut_down_emacs: */
@@ -11730,6 +11750,15 @@ mark_nsterm (void)
 {
   NSTRACE ("mark_nsterm");
   Lisp_Object tail, frame;
+  for (int i = 0; i < hold_event_q.nr; i++)
+    {
+      struct input_event *event = &hold_event_q.q[i];
+      mark_object (event->x);
+      mark_object (event->y);
+      mark_object (event->frame_or_window);
+      mark_object (event->arg);
+      mark_object (event->device);
+    }
   FOR_EACH_FRAME (tail, frame)
     {
       struct frame *f = XFRAME (frame);
