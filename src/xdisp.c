@@ -10279,6 +10279,8 @@ move_it_in_display_line_to (struct it *it,
   bool saw_smaller_pos = prev_pos < to_charpos;
   bool line_number_pending = false;
   int this_line_subject_to_line_prefix = 0;
+  /* Not zero below a line that ends in the middle of a TAB.  */
+  int start_x = it->current_x;
   bool moved_to_next = false;
   bool saved_start_of_box_run = it->start_of_box_run_p;
   /* True if atpos_it is at a wrap point.  */
@@ -10612,19 +10614,9 @@ move_it_in_display_line_to (struct it *it,
 			      ? WINDOW_LEFT_FRINGE_WIDTH (it->w)
 			      : WINDOW_RIGHT_FRINGE_WIDTH (it->w))))
 		  /* There is no line prefix, next to which the
-		     iterator _must_ produce a minimum of one actual
-		     glyph.  */
-		  && (!this_line_subject_to_line_prefix
-		      /* Or this is the second glyph to be produced
-			 beyond the confines of the line.  */
-		      || (i != 0
-			  && (x > it->last_visible_x
-			      || (x == it->last_visible_x
-				  && FRAME_WINDOW_P (it->f)
-				  && ((it->bidi_p
-				       && it->bidi_it.paragraph_dir == R2L)
-				      ? WINDOW_LEFT_FRINGE_WIDTH (it->w)
-				      : WINDOW_RIGHT_FRINGE_WIDTH (it->w)))))))
+		     iterator _must_ produce a minimum of one whole
+		     character.  */
+		  && !this_line_subject_to_line_prefix)
 		{
 		  bool moved_forward = false;
 
@@ -10951,9 +10943,13 @@ move_it_in_display_line_to (struct it *it,
 	closest_pos = IT_CHARPOS (*it);
 
       /* Stop if lines are truncated and IT's current x-position is
-	 past the right edge of the window now.  */
-      if (it->line_wrap == TRUNCATE
-	  && it->current_x >= it->last_visible_x)
+	 past the right edge of the window now.  On a terminal, also stop
+	 if a line or wrap prefix has filled the line.  */
+      x = it->current_x - (this_line_subject_to_line_prefix ? start_x : 0);
+      if ((it->line_wrap == TRUNCATE && x >= it->last_visible_x)
+	  || (this_line_subject_to_line_prefix == 2
+	      && !FRAME_WINDOW_P (it->f)
+	      && x > it->last_visible_x))
 	{
 	  if (!FRAME_WINDOW_P (it->f)
 	      || ((it->bidi_p && it->bidi_it.paragraph_dir == R2L)
@@ -26808,14 +26804,10 @@ display_line (struct it *it, int cursor_vpos)
 	  nglyphs > 0
 	  /* Glyphs produced fit entirely in the line.  */
 	  && (it->current_x < it->last_visible_x
-	      /* Or a line or wrap prefix is in effect, and not
-		 truncating the glyph produced immediately after it
-		 would cause an infinite cycle.  */
+	      /* Or a line or wrap prefix is in effect, and
+		 continuing the character produced immediately after
+		 it would cause an infinite cycle.  */
 	      || (it->line_wrap != TRUNCATE
-		  /* This code is not valid if multiple glyphs were
-		     produced, as some of these glyphs might remain
-		     within this line.  */
-		  && nglyphs == 1
 		  && this_line_subject_to_line_prefix)))
 	{
 	  it->hpos += nglyphs;
@@ -26842,6 +26834,19 @@ display_line (struct it *it, int cursor_vpos)
 	  if (it->bidi_p)
 	    RECORD_MAX_MIN_POS (it);
 	}
+      else if (nglyphs == 0 && it->nglyphs > 0
+	       && !this_line_subject_to_line_prefix
+	       && it->line_wrap != TRUNCATE && !FRAME_WINDOW_P (it->f))
+	{
+	  /* A line or wrap prefix and the character after it have filled
+	     the row, so this character begins the next line.  */
+	  it->current_x = x_before;
+	  it->continuation_lines_width
+	    += it->c == '\t' ? it->last_visible_x : x_before;
+	  row->continued_p = true;
+	  extend_face_to_end_of_line (it);
+	  break;
+	}
       else
 	{
 	  int i, new_x;
@@ -26867,20 +26872,7 @@ display_line (struct it *it, int cursor_vpos)
 			  && FRAME_WINDOW_P (it->f)
 			  && (row->reversed_p
 			      ? WINDOW_LEFT_FRINGE_WIDTH (it->w)
-			      : WINDOW_RIGHT_FRINGE_WIDTH (it->w))))
-		  /* There is no line prefix, next to which the
-		     iterator _must_ produce a minimum of one actual
-		     glyph.  */
-		  && (!this_line_subject_to_line_prefix
-		      /* Or this is the second glyph to be produced
-			 beyond the confines of the line.  */
-		      || (i != 0
-			  && (x > it->last_visible_x
-			      || (x == it->last_visible_x
-				  && FRAME_WINDOW_P (it->f)
-				  && (row->reversed_p
-				      ? WINDOW_LEFT_FRINGE_WIDTH (it->w)
-				      : WINDOW_RIGHT_FRINGE_WIDTH (it->w)))))))
+			      : WINDOW_RIGHT_FRINGE_WIDTH (it->w)))))
 		{
 		  /* End of a continued line.  */
 
@@ -27207,9 +27199,12 @@ display_line (struct it *it, int cursor_vpos)
 	       && !it->string_from_prefix_prop_p)
 	this_line_subject_to_line_prefix = 0;
 
-      /* If we truncate lines, we are done when the last displayed
-	 glyphs reach past the right margin of the window.  */
-      if (it->line_wrap == TRUNCATE
+      /* If we truncate lines, or if a line or wrap prefix has filled the
+	 row of a terminal, we are done when the last displayed glyphs
+	 reach past the right margin of the window.  */
+      if ((it->line_wrap == TRUNCATE
+	   || (this_line_subject_to_line_prefix == 2
+	       && !FRAME_WINDOW_P (it->f)))
 	  && ((FRAME_WINDOW_P (it->f)
 	       /* Images are preprocessed in produce_image_glyph such
 		  that they are cropped at the right edge of the
