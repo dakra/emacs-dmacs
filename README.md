@@ -33,6 +33,8 @@ Replacing with a Perl-compatible regexp, with a preview while you type:
 - **Completion in a popup**: `M-x minibuffer-popup-mode` shows the minibuffer
   over the text, also with Vertico, see
   [Minibuffer in a popup](#minibuffer-in-a-popup).
+- **Notifications of macOS** with buttons and a reply field, from
+  `ns-notifications-notify`, see [Notifications](#notifications).
 - **Text that wraps at a column** instead of the window edge, also centered:
   `M-x text-area-width-mode`, see [Narrow text](#narrow-text).
 - **Indent guides** that redisplay draws, also on blank lines and with
@@ -449,6 +451,29 @@ the frame, at 80% of its width, and translucent popups:
 
 A command without a position in this list, such as `(find-file)`, uses the
 ordinary minibuffer.  Text terminals do so for all commands.
+
+## Notifications
+
+On macOS, `ns-notifications-notify` posts to the Notification Center, and ERC
+uses it.  It works like `notifications-notify` on GNU/Linux, and `:reply` adds
+a field to answer in:
+
+```elisp
+(ns-notifications-notify
+ :title "Build finished"
+ :body "Install it?"
+ :actions '("install" "Install" "later" "Later")
+ :reply "Answer..."
+ :on-action (lambda (_id key) (message "Action: %s" key))
+ :on-reply (lambda (_id text) (message "Reply: %s" text)))
+```
+
+With `:on-action (ns-notifications-show-buffer)`, a click on the notification
+goes to the buffer that was current when it was posted.
+
+macOS asks once whether Emacs may show notifications.  Emacs has to run from
+its app and have a graphical frame, which a daemon gets with the first
+`emacsclient -c`.
 
 ## Narrow text
 

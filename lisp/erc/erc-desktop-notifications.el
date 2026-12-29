@@ -78,6 +78,7 @@ Called in match buffer with a matching `erc-match-user' object."
 
 (declare-function haiku-notifications-notify "haikuselect.c")
 (declare-function android-notifications-notify "androidselect.c")
+(declare-function ns-notifications-notify "nsnotify.m")
 
 (defun erc-notifications-notify (nick msg &optional privp)
   "Notify that NICK send some MSG, where PRIVP should be non-nil for PRIVMSGs.
@@ -87,17 +88,19 @@ This will replace the last notification sent with this function."
           (let* ((channel (or (and privp (not (equal nick (erc-target)))
                                    (erc-get-buffer nick))
                               (current-buffer)))
+                 (nsp (eq (window-system) 'ns))
+                 (escape (if nsp #'identity
+                           (lambda (string)
+                             (erc-compat--xml-escape-string string t))))
                  (title (if (or privp (equal nick (erc-target)))
-                            (erc-compat--xml-escape-string nick t)
-                          (format "%s in %s"
-                                  (erc-compat--xml-escape-string nick t)
-                                  channel)))
-                 (body (erc-compat--xml-escape-string
-                        (erc-controls-strip msg) t)))
+                            (funcall escape nick)
+                          (format "%s in %s" (funcall escape nick) channel)))
+                 (body (funcall escape (erc-controls-strip msg))))
             (funcall (cond ((featurep 'android)
                             #'android-notifications-notify)
                            ((featurep 'haiku)
                             #'haiku-notifications-notify)
+                           (nsp #'ns-notifications-notify)
                            (t #'notifications-notify))
                      :bus erc-notifications-bus
                      :title title

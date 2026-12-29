@@ -958,6 +958,33 @@ This moves point to the current mouse position if
 
 (add-hook 'window-setup-hook #'common-win--enable-gpu)
 
+
+;;;; Notifications
+
+(defun ns-notifications--call (function id arg)
+  "Call FUNCTION of the notification ID with ID and ARG.
+This happens while Emacs waits for input, maybe in the middle of a
+command that reads some, so an error is only shown."
+  (save-current-buffer
+    (save-match-data
+      (condition-case-unless-debug err
+          (funcall function id arg)
+        (error (message "Error in a function of a notification: %s"
+                        (error-message-string err)))))))
+
+(defun ns-notifications-show-buffer (&optional buffer)
+  "Return a function that shows BUFFER, by default the current buffer.
+It is for the `:on-action' of `ns-notifications-notify': it selects the
+window that shows BUFFER, also on another frame, or else pops to BUFFER,
+and gives the frame the input focus."
+  (let ((buffer (or buffer (current-buffer))))
+    (lambda (&rest _)
+      (when (buffer-live-p buffer)
+        (if-let* ((window (get-buffer-window buffer 0)))
+            (select-window window)
+          (pop-to-buffer buffer))
+        (select-frame-set-input-focus (selected-frame))))))
+
 (provide 'ns-win)
 (provide 'term/ns-win)
 

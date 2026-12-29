@@ -693,6 +693,11 @@ branch `dmacs`.
   Vertico, Icomplete, Consult and Embark, because it is the minibuffer itself.
   For other uses, `read-minibuffer-window-function` returns the minibuffer
   window in which to read.
+- **Add notifications on macOS**: `ns-notifications-notify` posts to the
+  Notification Center, with buttons, a reply field, an image and a sound, and
+  calls a function when the user acts on a notification.  ERC uses it.
+  `ns-notifications-show-buffer` makes such a function, which selects the
+  window of a buffer.
 - **Add multiple cursors**: `C->` and `C-<` add cursors at the next and
   previous match, `M-s m` at all matches and `C-<mouse-1>` where you click;
   `C-v` and `M-v` then go from one to the next.  The buffer menu moves from

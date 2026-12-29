@@ -350,10 +350,11 @@ enum event_kind
      the notification that was clicked.  */
   , NOTIFICATION_CLICKED_EVENT
 #endif /* HAVE_HAIKU */
-#ifdef HAVE_ANDROID
-  /* In a NOTIFICATION_EVENT, .arg is a lambda to evaluate.  */
+#if defined HAVE_ANDROID || defined NS_IMPL_COCOA
+  /* In a NOTIFICATION_EVENT, .arg is a list of a function to call and
+     its arguments.  */
   , NOTIFICATION_EVENT
-#endif /* HAVE_ANDROID */
+#endif /* HAVE_ANDROID || NS_IMPL_COCOA */
 };
 
 /* Bit width of an enum event_kind tag at the start of structs and unions.  */
