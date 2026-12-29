@@ -855,6 +855,26 @@ face.  The default value of this variable is
 highlighting.  This feature uses the special text property
 @code{cursor-face}.
 
+@cindex mode, minibuffer-popup
+@findex minibuffer-popup-mode
+@vindex minibuffer-popup-position
+@vindex minibuffer-popup-width
+@vindex minibuffer-popup-min-height
+@vindex minibuffer-popup-commands
+@vindex minibuffer-popup-parameters
+  The global minor mode @code{minibuffer-popup-mode} shows the
+minibuffer in a child frame over the text while a command reads an
+argument with completion.  This has an effect only on graphical
+displays.  @code{minibuffer-popup-position} says whether the child
+frame is at the top, in the center or at the bottom, and whether of the
+selected window or of the whole frame.  @code{minibuffer-popup-width} is
+its width as a fraction of the width of that area.  The child frame is
+as high as the text in it, and at least
+@code{minibuffer-popup-min-height} lines.  With
+@code{minibuffer-popup-commands} you can choose another place and width
+for certain commands, or let them use the ordinary minibuffer.
+@code{minibuffer-popup-parameters} has additional frame parameters.
+
 @node Minibuffer History
 @section Minibuffer History
 @cindex minibuffer history

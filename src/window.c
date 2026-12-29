@@ -5070,9 +5070,9 @@ values.  */)
   r->top_line = FRAME_TOP_MARGIN (f);
   window_resize_apply_total (r, !NILP (horizontal));
   /* Handle the mini window.  */
-  if (FRAME_HAS_MINIBUF_P (f) && !FRAME_MINIBUF_ONLY_P (f))
+  if (WINDOWP (FRAME_OWN_MINI_WINDOW (f)))
     {
-      struct window *m = XWINDOW (f->minibuffer_window);
+      struct window *m = XWINDOW (FRAME_OWN_MINI_WINDOW (f));
 
       if (NILP (horizontal))
 	{
@@ -5099,9 +5099,9 @@ resize_frame_windows (struct frame *f, int size, bool horflag)
   int old_pixel_size = horflag ? r->pixel_width : r->pixel_height;
   int new_size, new_pixel_size;
   int unit = horflag ? FRAME_COLUMN_WIDTH (f) : FRAME_LINE_HEIGHT (f);
-  Lisp_Object mini = f->minibuffer_window;
+  Lisp_Object mini = FRAME_OWN_MINI_WINDOW (f);
   struct window *m = WINDOWP (mini) ? XWINDOW (mini) : NULL;
-  int mini_height = ((FRAME_HAS_MINIBUF_P (f) && !FRAME_MINIBUF_ONLY_P (f))
+  int mini_height = (m
 		     ? (unit + m->pixel_height
 			- window_body_height (m, WINDOW_BODY_IN_PIXELS))
 		     : 0);
@@ -5165,9 +5165,8 @@ resize_frame_windows (struct frame *f, int size, bool horflag)
 	}
     }
 
-  if (FRAME_HAS_MINIBUF_P (f) && !FRAME_MINIBUF_ONLY_P (f))
+  if (m)
     {
-      m = XWINDOW (mini);
       if (horflag)
 	{
 	  m->total_cols = new_size;

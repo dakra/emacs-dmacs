@@ -7963,6 +7963,14 @@ This function potentially generates an artificial switch-frame event.  */)
       !FRAMEP ((frame = XCAR (XCDR (event)))))
     error ("Invalid focus-in event");
 
+  /* A frame that gives its input to a child frame continues to do so,
+     unless the user has selected a window of the frame itself.  */
+  Lisp_Object focus = FRAME_FOCUS_FRAME (XFRAME (frame));
+  if (!EQ (frame, selected_frame)
+      && FRAMEP (focus) && FRAME_LIVE_P (XFRAME (focus))
+      && FRAME_PARENT_FRAME (XFRAME (focus)) == XFRAME (frame))
+    frame = focus;
+
   /* Conceptually, the concept of window manager focus on a particular
      frame and the Emacs selected frame shouldn't be related, but for
      a long time, we automatically switched the selected frame in
