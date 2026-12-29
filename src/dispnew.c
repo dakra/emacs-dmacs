@@ -4868,6 +4868,28 @@ update_text_area (struct window *w, struct glyph_row *updated_row, int vpos,
 		  rif->get_glyph_overhangs (current_glyph,
 					    XFRAME (w->frame),
 					    &left, &right);
+
+		  /* The last glyph of a ligature can draw all of it.  If
+		     the row starts within the ligature, that extends
+		     beyond the first glyph.  */
+		  struct glyph *g = current_glyph;
+		  struct glyph *end = (current_row->glyphs[TEXT_AREA]
+				       + current_row->used[TEXT_AREA]);
+		  int width = 0;
+		  while (g->type == COMPOSITE_GLYPH && g->u.cmp.automatic
+			 && g + 1 < end
+			 && g[1].type == COMPOSITE_GLYPH
+			 && g[1].u.cmp.automatic
+			 && g[1].u.cmp.id == g->u.cmp.id)
+		    {
+		      int overhang;
+		      width += g->pixel_width;
+		      ++g;
+		      rif->get_glyph_overhangs (g, XFRAME (w->frame),
+						&overhang, &right);
+		      left = max (left, overhang - width);
+		    }
+
 		  while (left > 0 && i > 0)
 		    {
 		      --i, --desired_glyph, --current_glyph;
