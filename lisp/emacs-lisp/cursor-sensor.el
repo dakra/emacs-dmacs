@@ -89,7 +89,8 @@ By convention, this is a list of symbols where each symbol stands for the
     ;; Find the two nearest tangible positions.
     (let ((nextpos curpos)
           (prevpos curpos)
-          (oldpos (window-parameter window 'cursor-intangible--last-point)))
+          (oldpos (or (window-parameter window 'cursor-intangible--last-point)
+                      curpos)))
       (while (if (>= nextpos (point-max))
                  (when (cursor-sensor--intangible-p nextpos window)
                    (setq nextpos nil))
