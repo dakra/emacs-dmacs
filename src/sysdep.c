@@ -1826,7 +1826,16 @@ deliver_thread_signal (int sig, signal_handler_t handler)
 static void
 handle_fatal_signal (int sig)
 {
-  terminate_due_to_signal (sig, 40);
+  /* 'kill-emacs' runs Lisp code, which must not see marked objects.  Let
+     'garbage_collect' handle the first such signal at its end.  */
+  if (gc_in_progress
+      && (sig == SIGTERM || sig == SIGHUP || sig == SIGINT))
+    {
+      if (!gc_pending_signal)
+	gc_pending_signal = sig;
+    }
+  else
+    terminate_due_to_signal (sig, 40);
 }
 
 static void

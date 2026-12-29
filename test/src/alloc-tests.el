@@ -27,6 +27,7 @@
 ;;; Code:
 
 (require 'ert)
+(require 'ert-x)
 (require 'cl-lib)
 
 (ert-deftest finalizer-object-type ()
@@ -51,5 +52,44 @@
     (should-not (eq x y))
     (dotimes (i 4)
       (should (eql (aref x i) (aref y i))))))
+
+(ert-deftest alloc-tests-sigterm-during-gc ()
+  "Signals during a garbage collection end Emacs after its hooks."
+  (skip-when (eq system-type 'windows-nt))
+  (dolist (options '(("-nw") ("--batch")))
+    (ert-with-temp-file file
+      (let* ((process-environment (cons "TERM=xterm" process-environment))
+             (form `(let ((name (concat ,(file-name-directory file) "name")))
+                      (add-hook 'kill-emacs-hook
+                                (lambda ()
+                                  (garbage-collect)
+                                  (expand-file-name name)
+                                  (sleep-for 0.2)
+                                  (write-region "hook" nil ,file)))
+                      (send-string-to-terminal "ready")
+                      (while t (garbage-collect))))
+             (process (make-process
+                       :name "gc" :connection-type 'pty
+                       :command `(,(expand-file-name invocation-name
+                                                     invocation-directory)
+                                  "-Q" ,@options
+                                  "--eval" ,(prin1-to-string form))))
+             (output ""))
+        (set-process-filter process (lambda (_ string)
+                                      (setq output (concat output string))))
+        (with-timeout (30 (delete-process process) (ert-fail "Timeout"))
+          (while (not (string-search "ready" output))
+            (accept-process-output process 0.1))
+          (sleep-for 0.1)
+          (signal-process process 'SIGTERM)
+          (signal-process process 'SIGHUP)
+          (sleep-for 0.1)
+          (signal-process process 'SIGHUP)
+          (while (process-live-p process)
+            (accept-process-output process 0.1)))
+        (should (eq (process-status process) 'exit))
+        (should (equal (with-temp-buffer (insert-file-contents file)
+                                         (buffer-string))
+                       "hook"))))))
 
 ;;; alloc-tests.el ends here
