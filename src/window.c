@@ -7916,6 +7916,18 @@ the return value is nil.  Otherwise the value is t.  */)
 	  wset_display_table (w, p->display_table);
 	  w->left_margin_cols = XFIXNUM (p->left_margin_cols);
 	  w->right_margin_cols = XFIXNUM (p->right_margin_cols);
+	  if (w->current_matrix
+	      && (w->left_fringe_width != XFIXNUM (p->left_fringe_width)
+		  || w->right_fringe_width != XFIXNUM (p->right_fringe_width)
+		  || (w->fringes_outside_margins
+		      != !NILP (p->fringes_outside_margins))
+		  || !EQ (w->vertical_scroll_bar_type,
+			  p->vertical_scroll_bar_type)))
+	    {
+	      /* The text can move without a change of the matrix's size.  */
+	      clear_glyph_matrix (w->current_matrix);
+	      w->window_end_valid = false;
+	    }
 	  w->left_fringe_width = XFIXNUM (p->left_fringe_width);
 	  w->right_fringe_width = XFIXNUM (p->right_fringe_width);
 	  w->fringes_outside_margins = !NILP (p->fringes_outside_margins);
