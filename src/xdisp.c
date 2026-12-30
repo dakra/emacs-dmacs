@@ -10758,13 +10758,10 @@ move_it_in_display_line_to (struct it *it,
 				      result = MOVE_POS_MATCH_OR_ZV;
 				      break;
 				    }
-				  /* When word-wrapping IMAGES or
-				     STRETCHES which just fit on a line,
-				     do not return early, before the
-				     wrap point can be restored */
-				  else if ((prev_method != GET_FROM_STRETCH
-					    && prev_method != GET_FROM_IMAGE)
-					   || it->line_wrap != WORD_WRAP)
+				  /* When word-wrapping, do not return
+				     early, before the wrap point can be
+				     restored.  */
+				  else if (it->line_wrap != WORD_WRAP)
 				    {
 				      result = MOVE_LINE_CONTINUED;
 				      break;
