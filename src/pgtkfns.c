@@ -2762,7 +2762,6 @@ pgtk_create_tip_frame (struct pgtk_display_info *dpyinfo, Lisp_Object parms, str
   gtk_window_set_transient_for (GTK_WINDOW (tip_window),
 				GTK_WINDOW (FRAME_GTK_OUTER_WIDGET (p)));
   gtk_window_set_attached_to (GTK_WINDOW (tip_window), FRAME_GTK_WIDGET (p));
-  gtk_window_set_destroy_with_parent (GTK_WINDOW (tip_window), TRUE);
   gtk_window_set_decorated (GTK_WINDOW (tip_window), FALSE);
   gtk_window_set_type_hint (GTK_WINDOW (tip_window), GDK_WINDOW_TYPE_HINT_TOOLTIP);
   f->output_data.pgtk->current_cursor = f->output_data.pgtk->text_cursor;
