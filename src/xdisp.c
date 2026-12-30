@@ -21765,13 +21765,17 @@ redisplay_window (Lisp_Object window, bool just_this_one_p)
 	{
 	  clear_glyph_matrix (w->desired_matrix);
 	  move_it_by_lines (&it, 1);
+	  itdata = bidi_shelve_cache ();
 	  try_window (window, it.current.pos, 0);
+	  bidi_unshelve_cache (itdata, false);
 	}
       else if (PT < IT_CHARPOS (it))
 	{
 	  clear_glyph_matrix (w->desired_matrix);
 	  move_it_by_lines (&it, -1);
+	  itdata = bidi_shelve_cache ();
 	  try_window (window, it.current.pos, 0);
+	  bidi_unshelve_cache (itdata, false);
 	}
       else if (scroll_conservatively > SCROLL_LIMIT
 	       && (it.method == GET_FROM_STRING
@@ -21792,7 +21796,9 @@ redisplay_window (Lisp_Object window, bool just_this_one_p)
 	  do {
 	    move_it_by_lines (&it, 1);
 	  } while (IT_CHARPOS (it) == pos0);
+	  itdata = bidi_shelve_cache ();
 	  try_window (window, it.current.pos, 0);
+	  bidi_unshelve_cache (itdata, false);
 	}
       else
 	{
