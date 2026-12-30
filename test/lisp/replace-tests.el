@@ -450,6 +450,13 @@ Each element has the format:
     ("a a a " "C-M-% \\ba SPC RET c RET y y ^ ^ y y" "ccc")
     ("a a a " "C-M-% \\ba SPC RET c RET y y ^ u y y" "ccc")
     ("a  a a " "C-M-% \\ba SPC RET c RET n y ^ ^ n y" "a  cc")
+    ;; Undo of a replacement that depends on the match (bug#71819)
+    ("1 2 3 4" "C-M-% [0-9] RET [\\&] RET y u y y y y" "[1] [2] [3] [4]")
+    ("1 2" "C-M-% [0-9] RET \\\\n RET y u y y" "\\n \\n")
+    ("Foo foo" "C-M-% foo RET bar RET y u y y" "Bar bar")
+    ("foo\nbar\nbaz\n" "C-M-% ^\\(.*\\) C-q C-j RET [\\1] RET y y u y y"
+     "[foo][bar][baz]")
+    ("[ [" "C-M-% \\[ RET x RET y u y y" "x x")
     ))
 
 (defun query-replace--run-tests (tests)
@@ -473,7 +480,8 @@ Each element has the format:
   "Test undo and backup with adjacent matches in a backward replacement."
   (query-replace--run-tests
    '(("abab" "M-> C-u - C-M-% a\\|b RET x RET y y u y y y" "xxxx")
-     ("abab" "M-> C-u - C-M-% a\\|b RET x RET n y ^ ^ n n y" "xbxb"))))
+     ("abab" "M-> C-u - C-M-% a\\|b RET x RET n y ^ ^ n n y" "xbxb")
+     ("aaa" "M-> C-u - C-M-% a+ RET x RET n y u y y" "xxa"))))
 
 (ert-deftest query-replace-search-function-tests ()
   (let* ((replace-re-search-function #'re-search-forward))
@@ -664,6 +672,25 @@ Return the last evalled form in BODY."
       ((?\s . (1 2 4)) (?U . (3)))
       ?q
       (string= expected (buffer-string))))))
+
+(ert-deftest query-replace-undo-bug71819 ()
+  "Test for https://debbugs.gnu.org/71819 ."
+  (should
+   (replace-tests-with-undo
+    "1 2 3 4" "\\([0-9]\\)" "<\\1>" ((?\s . (1 2 4 5 6 7)) (?U . (3))) ?q
+    (string= "<1> <2> <3> <4>" (buffer-string)))))
+
+(ert-deftest query-replace-undo-backslash ()
+  "Test undo of a match with a backslash, and of a replacement with `\\?'."
+  (should
+   (replace-tests-with-undo
+    "\\\\(a \\\\(b" "\\\\\\\\(" "<" ((?\s . (1 3 4)) (?u . (2))) ?q
+    (string= "<a <b" (buffer-string))))
+  (let ((replace-tests-bind-read-string "c"))
+    (should
+     (replace-tests-with-undo
+      "a b" "[ab]" "x\\?" ((?\s . (1 3 4)) (?u . (2))) ?q
+      (string= "c c" (buffer-string))))))
 
 (defmacro replace-tests-with-highlighted-occurrence (highlight-locus &rest body)
   "Helper macro to test the highlight of matches when navigating occur buffer.

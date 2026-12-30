@@ -3120,8 +3120,8 @@ to a regexp that is actually used for the search.")
   (isearch-clean-overlays))
 
 ;; A macro because we push STACK, i.e. a local var in `perform-replace'.
-(defmacro replace--push-stack (replaced search-str next-replace next-replacement match-again stack)
-  (declare (indent 0) (debug (form form form form form gv-place)))
+(defmacro replace--push-stack (replaced search-str next-replace next-replacement match-again offsets stack)
+  (declare (indent 0) (debug (form form form form form form gv-place)))
   `(push (list (point) ,replaced
                ;; If the replacement has already happened, all we need is the
                ;; current match start and end.  We could get this with a trivial
@@ -3136,7 +3136,8 @@ to a regexp that is actually used for the search.")
 		   (list
 		    (match-beginning 0) (match-end 0) (current-buffer))
 	         (match-data))
-	       ,search-str ,next-replace ,next-replacement ,match-again)
+	       ,search-str ,next-replace ,next-replacement ,match-again
+	       ,offsets)
          ,stack))
 
 (defun replace--adjacent-match (regexp backward)
@@ -3217,7 +3218,9 @@ characters."
          (search-string-replaced nil)    ; last string matching `from-string'
          (next-replacement-replaced nil) ; replacement string
                                          ; (substituted regexp)
-         (last-was-undo)
+         (match-offsets nil)             ; match data, relative to the
+                                         ; beginning of the match
+         (undid-nothing)
          (last-was-act-and-show)
          (update-stack t)
          (replace-count 0)
@@ -3419,10 +3422,10 @@ characters."
 		   (match-beginning 0) (match-end 0)
 		   start end search-string
 		   regexp-flag delimited-flag case-fold-search backward)
-                  ;; Obtain the matched groups: needed only when
-                  ;; regexp-flag non nil.
-                  (when (and last-was-undo regexp-flag)
-                    (setq last-was-undo nil
+                  ;; A replaced match that `backup' went to has no
+                  ;; groups.  If `undo' did nothing there, find them.
+                  (when (and undid-nothing regexp-flag)
+                    (setq undid-nothing nil
                           real-match-data
                           (save-excursion
                             (goto-char (nth 0 real-match-data))
@@ -3433,6 +3436,10 @@ characters."
                   (setq search-string-replaced (buffer-substring-no-properties
                                                 (nth 0 real-match-data)
                                                 (nth 1 real-match-data))
+                        match-offsets
+                        (mapcar (lambda (pos)
+                                  (and pos (- pos (nth 0 real-match-data))))
+                                real-match-data)
                         next-replacement-replaced
                         (query-replace-descr
                          (save-match-data
@@ -3516,6 +3523,7 @@ characters."
                                  (nocasify t) ; Undo must preserve case (Bug#31073).
                                  search-string
                                  last-replacement)
+                             (setq undid-nothing t)
                              (while (and (< stack-idx stack-len)
                                          stack
                                          (or (null replaced) last-was-act-and-show))
@@ -3550,19 +3558,19 @@ characters."
                                            (match-data nil (nth 2 elt)))
                                          noedit
                                          (replace-match-maybe-edit
-                                          last-replacement nocasify literal
+                                          last-replacement nocasify t
                                           noedit real-match-data backward)
                                          replace-count (1- replace-count)
                                          real-match-data
-                                         (save-excursion
-                                           (goto-char (match-beginning 0))
-                                           (looking-at (if regexp-flag
-                                                           last-replacement
-                                                         (regexp-quote
-                                                          last-replacement)))
-                                           (match-data nil (nth 2 elt))))
+                                         (mapcar
+                                          (lambda (offset)
+                                            (and offset
+                                                 (copy-marker
+                                                  (+ (match-beginning 0) offset))))
+                                          (nth 7 elt))
+                                         undid-nothing nil)
                                    (when regexp-flag
-                                     (setq next-replacement (nth 4 elt)
+                                     (setq next-replacement (nth 5 elt)
                                            nonempty-match
                                            (not (equal last-replacement ""))
                                            match-again
@@ -3584,7 +3592,7 @@ characters."
                                         num-replacements)
                                (ding 'no-terminate)
                                (sit-for 1)))
-			   (setq replaced nil last-was-undo t last-was-act-and-show nil)))
+			   (setq replaced nil last-was-act-and-show nil)))
 			((eq def 'act)
 			 (or replaced
 			     (setq noedit
@@ -3616,7 +3624,7 @@ characters."
                               replaced
                               search-string-replaced
                               next-replacement-replaced next-replacement match-again
-                              stack)))
+                              match-offsets stack)))
 			((or (eq def 'automatic) (eq def 'automatic-all))
 			 (or replaced
 			     (setq noedit
@@ -3734,7 +3742,7 @@ characters."
                    replaced
                    search-string-replaced
                    next-replacement-replaced next-replacement match-again
-                   stack))
+                   match-offsets stack))
                 (setq next-replacement-replaced nil
                       search-string-replaced    nil
                       last-was-act-and-show     nil))))))
