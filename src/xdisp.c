@@ -7970,6 +7970,9 @@ forward_to_next_line_start (struct it *it, bool *skipped_p,
 	}
     }
 
+  /* The end of a box in the skipped text is not that of a box on the
+     next line.  */
+  it->end_of_box_run_p = false;
   it->selective = old_selective;
   return newline_found_p;
 }
