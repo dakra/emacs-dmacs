@@ -841,6 +841,20 @@ BODY is the test body."
                (treesit-parser-root-node parser))
               "(document (array (number)))")))))
 
+(ert-deftest treesit-narrow-changed-regions ()
+  "Changed regions are in the narrowed region if no range of the parser is."
+  (skip-unless (treesit-language-available-p 'json))
+  (with-temp-buffer
+    (dotimes (i 6)
+      (insert (format "[%d, \"some text\", {\"a\": %d}]\n" i i)))
+    (let ((parser (treesit-parser-create 'json)))
+      (treesit-parser-set-included-ranges parser '((135 . 150)))
+      (dolist (region '((60 . 85) (5 . 30) (20 . 28)))
+        (narrow-to-region (car region) (cdr region))
+        (dolist (range (treesit-parser-changed-regions parser))
+          (should (<= (car region) (car range) (cdr range)
+                      (cdr region))))))))
+
 (ert-deftest treesit-insert-before-narrowing ()
   "Insert before the last visible region more text than the distance to it."
   (skip-unless (treesit-language-available-p 'json))
