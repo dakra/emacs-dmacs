@@ -18332,6 +18332,14 @@ redisplay_internal (void)
                           && hscroll_windows (f->root_window))
                         {
                           hscroll_retries++;
+			  /* The desired matrix of the echo area is cleared
+			     too, and 'redisplay_window' does not display a
+			     message again.  */
+			  if (!NILP (echo_area_buffer[0])
+			      && WINDOWP (echo_area_window)
+			      && EQ (WINDOW_FRAME (XWINDOW (echo_area_window)),
+				     frame))
+			    display_echo_area (XWINDOW (echo_area_window));
                           goto retry_frame;
                         }
 		    }
