@@ -457,6 +457,18 @@ Each element has the format:
     ("foo\nbar\nbaz\n" "C-M-% ^\\(.*\\) C-q C-j RET [\\1] RET y y u y y"
      "[foo][bar][baz]")
     ("[ [" "C-M-% \\[ RET x RET y u y y" "x x")
+    ;; Undo after backup to a replaced match.
+    ("1 2 3" "C-M-% [0-9] RET [\\&] RET y y ^ u y y" "[1] [2] [3]")
+    ("1 2 3" "C-M-% \\([0-9]\\) RET [\\1] RET y ^ y u y ^ n u y y y"
+     "[1] [2] [3]")
+    ("a a a" "M-% a RET x RET y y ^ u u n n n" "a a a")
+    ;; Undo leaves a match alone that was edited with C-w.
+    ("1 2 3" "C-M-% [0-9] RET x RET y C-w x y C-M-c y ^ u n q" "x xy 3")
+    ("1 2 3" "C-M-% [0-9] RET x RET y C-w x y C-M-c y u n q" "1 xy 3")
+    ("a b" "M-% a RET x RET , C-w x y C-M-c u y" "xy b")
+    ;; Undo keeps text that was inserted before the match with C-r.
+    ("1 2" "C-M-% [0-9] RET x RET y C-r M-< Z C-M-c u n q" "Z1 2")
+    ("1 2" "C-M-% [0-9] RET x RET y C-r M-< C-d Z Z C-M-c u n q" "ZZ1 2")
     ))
 
 (defun query-replace--run-tests (tests)
@@ -481,7 +493,8 @@ Each element has the format:
   (query-replace--run-tests
    '(("abab" "M-> C-u - C-M-% a\\|b RET x RET y y u y y y" "xxxx")
      ("abab" "M-> C-u - C-M-% a\\|b RET x RET n y ^ ^ n n y" "xbxb")
-     ("aaa" "M-> C-u - C-M-% a+ RET x RET n y u y y" "xxa"))))
+     ("aaa" "M-> C-u - C-M-% a+ RET x RET n y u y y" "xxa")
+     ("a b a" "M-> C-u - C-M-% a\\|b RET xx RET y y ^ ^ u n n" "a xx a"))))
 
 (ert-deftest query-replace-search-function-tests ()
   (let* ((replace-re-search-function #'re-search-forward))
