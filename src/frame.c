@@ -2736,8 +2736,15 @@ delete_frame (Lisp_Object frame, Lisp_Object force)
       safe_calln (Qrun_hook_with_args, Qdelete_frame_functions, frame);
     }
 
-  /* delete_frame_functions may have deleted any frame, including this
-     one.  */
+#ifdef HAVE_PGTK
+  /* Do special selection events now, in case the window gets destroyed
+     by this deletion.  This can run timers.  */
+  if (FRAME_PGTK_P (f))
+    swallow_events (false);
+#endif
+
+  /* delete_frame_functions and timers may have deleted any frame,
+     including this one.  */
   if (!FRAME_LIVE_P (f))
     return Qnil;
   else if (!EQ (force, Qnoelisp) && !other_frames (f, false, !NILP (force)))
@@ -2882,13 +2889,7 @@ delete_frame (Lisp_Object frame, Lisp_Object force)
 
 #ifdef HAVE_PGTK
   if (FRAME_PGTK_P (f))
-    {
-      /* Do special selection events now, in case the window gets
-	 destroyed by this deletion.  Does this run Lisp code?  */
-      swallow_events (false);
-
-      pgtk_clear_frame_selections (f);
-    }
+    pgtk_clear_frame_selections (f);
 #endif
 
   /* Free glyphs.
