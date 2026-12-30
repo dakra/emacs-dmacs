@@ -25859,6 +25859,13 @@ handle_line_prefix (struct it *it)
       if (NILP (prefix))
 	prefix = Vline_prefix;
     }
+  /* A space or an image gets the face of the text after it, which at the
+     start of a line has not been looked up yet.  An ellipsis in place of
+     invisible text needs the face before it.  */
+  if (CONSP (prefix) && it->method == GET_FROM_BUFFER
+      && IT_CHARPOS (*it) >= it->stop_charpos
+      && !TEXT_PROP_MEANS_INVISIBLE (get_it_property (it, Qinvisible)))
+    handle_face_prop (it);
   if (! NILP (prefix) && push_prefix_prop (it, prefix, from_buffer))
     {
       /* If the prefix is wider than the window, and we try to wrap
