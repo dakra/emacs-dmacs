@@ -2038,6 +2038,9 @@ do_switch_frame (Lisp_Object frame, int track, int for_deletion, Lisp_Object nor
 
   sf->select_mini_window_flag = MINI_WINDOW_P (XWINDOW (sf->selected_window));
 
+  /* Until FRAME is selected, an event that selects a frame for a moment
+     would move the minibuffers back.  */
+  block_input ();
   move_minibuffers_onto_frame (sf, frame, for_deletion);
 
   /* If the selected window in the target frame is its mini-window, we move
@@ -2067,7 +2070,13 @@ do_switch_frame (Lisp_Object frame, int track, int for_deletion, Lisp_Object nor
   if (! FRAME_MINIBUF_ONLY_P (XFRAME (selected_frame)))
     last_nonminibuf_frame = XFRAME (selected_frame);
 
-  Fselect_window (f->selected_window, norecord);
+  /* Recording the window runs 'buffer-list-update-hook', which can wait
+     for input.  */
+  Fselect_window (f->selected_window,
+		  NILP (norecord) ? Qmark_for_redisplay : norecord);
+  unblock_input ();
+  if (NILP (norecord))
+    Fselect_window (f->selected_window, norecord);
 
   /* We want to make sure that the next event generates a frame-switch
      event to the appropriate frame.  This seems kludgy to me, but
