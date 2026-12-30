@@ -440,6 +440,16 @@ Each element has the format:
     ;; Backup ('^') with calculated replacement ('\,') (bug#79811)
     ("abc" "C-M-% \\([abc]\\) RET [\\1,\\#] RET y n ^ y y" "[a,0][b,1][c,2]")
     ("abc" "C-M-% \\([abc]\\) RET [\\,\\1,\\#] RET y n ^ y y" "[a,0][b,1][c,2]")
+    ;; Undo and backup with adjacent matches
+    ("abab" "C-M-% a\\|b RET x RET y y u y y y" "xxxx")
+    ("abab" "C-M-% a\\|b RET x RET y y U y y y y" "xxxx")
+    ("abab" "C-M-% a\\|b RET x RET n y ^ ^ n n y" "axax")
+    ("abab" "C-M-% a\\|b RET RET n y ^ ^ n y y" "a")
+    ("abab" "C-M-% a\\|b RET RET n y u ^ n y y y" "a")
+    ("a a a " "C-M-% \\ba SPC RET c RET y ^ y y y" "ccc")
+    ("a a a " "C-M-% \\ba SPC RET c RET y y ^ ^ y y" "ccc")
+    ("a a a " "C-M-% \\ba SPC RET c RET y y ^ u y y" "ccc")
+    ("a  a a " "C-M-% \\ba SPC RET c RET n y ^ ^ n y" "a  cc")
     ))
 
 (defun query-replace--run-tests (tests)
@@ -458,6 +468,12 @@ Each element has the format:
 
 (ert-deftest query-replace-tests ()
   (query-replace--run-tests query-replace-tests))
+
+(ert-deftest query-replace-backward-adjacent-tests ()
+  "Test undo and backup with adjacent matches in a backward replacement."
+  (query-replace--run-tests
+   '(("abab" "M-> C-u - C-M-% a\\|b RET x RET y y u y y y" "xxxx")
+     ("abab" "M-> C-u - C-M-% a\\|b RET x RET n y ^ ^ n n y" "xbxb"))))
 
 (ert-deftest query-replace-search-function-tests ()
   (let* ((replace-re-search-function #'re-search-forward))

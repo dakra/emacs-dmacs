@@ -3139,6 +3139,15 @@ to a regexp that is actually used for the search.")
 	       ,search-str ,next-replace ,next-replacement ,match-again)
          ,stack))
 
+(defun replace--adjacent-match (regexp backward)
+  "Return the match data of a nonempty match for REGEXP starting at point.
+If BACKWARD is non-nil, the match must end at point instead.
+Return nil if there is no such match."
+  (and (if backward (looking-back regexp nil) (looking-at regexp))
+       (let ((match (match-data)))
+	 (and (/= (nth 0 match) (nth 1 match))
+	      match))))
+
 (defun replace--region-filter (bounds)
   "Return a function that decides if a region is inside BOUNDS.
 BOUNDS is a list of cons cells of the form (START . END).  The
@@ -3350,12 +3359,7 @@ characters."
 	  (setq match-again
 		(and nonempty-match
 		     (or (not regexp-flag)
-			 (and (if backward
-				  (looking-back search-string nil)
-				(looking-at search-string))
-			      (let ((match (match-data)))
-				(and (/= (nth 0 match) (nth 1 match))
-				     match))))))
+			 (replace--adjacent-match search-string backward))))
 
 	  (cond
 	   ;; Optionally ignore matches that have a read-only property.
@@ -3484,14 +3488,19 @@ characters."
 			((eq def 'backup)
 			 (if stack
 			     (let ((elt (pop stack)))
+			       ;; The match that we leave comes next, or if
+			       ;; it has been replaced, the one after it.
+			       (setq match-again
+				     (cond (replaced match-again)
+					   ((consp (nth 6 elt)) (match-data))
+					   (t (nth 6 elt))))
 			       (goto-char (nth 0 elt))
 			       (setq replaced (nth 1 elt)
 				     real-match-data
 				     (replace-match-data
 				      nil real-match-data
 				      (nth 2 elt))
-                                     next-replacement (nth 5 elt)
-                                     match-again (nth 6 elt)))
+                                     next-replacement (nth 5 elt)))
 			   (message "No previous match")
 			   (ding 'no-terminate)
 			   (sit-for 1)))
@@ -3553,7 +3562,13 @@ characters."
                                                           last-replacement)))
                                            (match-data nil (nth 2 elt))))
                                    (when regexp-flag
-                                     (setq next-replacement (nth 4 elt)))
+                                     (setq next-replacement (nth 4 elt)
+                                           nonempty-match
+                                           (not (equal last-replacement ""))
+                                           match-again
+                                           (and nonempty-match
+                                                (replace--adjacent-match
+                                                 from-string backward))))
                                    ;; Set replaced nil to keep in loop
                                    (when (eq def 'undo-all)
                                      (setq replaced nil
