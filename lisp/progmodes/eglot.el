@@ -2878,7 +2878,8 @@ return it back to the server.  :null is returned if the list was empty."
           ("end" (upd (or percentage 100) message)
            (run-at-time 2 nil
                         (lambda ()
-                          (remhash token (eglot--progress-reporters server))))))))))
+                          (remhash token (eglot--progress-reporters server))
+                          (force-mode-line-update t)))))))))
 
 (defvar-local eglot--TextDocumentIdentifier-cache nil
   "LSP TextDocumentIdentifier-related cached info for current buffer.
