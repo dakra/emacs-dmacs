@@ -3119,10 +3119,18 @@ to a regexp that is actually used for the search.")
   ;; Close overlays opened by `isearch-range-invisible' in `perform-replace'.
   (isearch-clean-overlays))
 
+(defun replace--stack-match (elt)
+  "Return the match data of ELT, an element of the stack of `perform-replace'.
+When a replacement was overwritten in a recursive edit, its end is before
+its beginning.  It becomes empty here."
+  (let ((match (nth 2 elt)))
+    (set-marker (nth 1 match) (max (nth 0 match) (nth 1 match)))
+    match))
+
 ;; A macro because we push STACK, i.e. a local var in `perform-replace'.
-(defmacro replace--push-stack (replaced search-str next-replace next-replacement match-again offsets stack)
-  (declare (indent 0) (debug (form form form form form form gv-place)))
-  `(push (list (point) ,replaced
+(defmacro replace--push-stack (replaced search-str next-replace next-replacement match-again offsets backward stack)
+  (declare (indent 0) (debug (form form form form form form form gv-place)))
+  `(push (list (copy-marker (point) ,backward) ,replaced
                ;; If the replacement has already happened, all we need is the
                ;; current match start and end.  We could get this with a trivial
                ;; match like
@@ -3130,11 +3138,12 @@ to a regexp that is actually used for the search.")
                ;;        	     (search-forward (match-string 0))
                ;;                 (match-data t))
                ;; if we really wanted to avoid manually constructing match data.
-               ;; Adding current-buffer is necessary so that match-data calls
-               ;; can return markers which are appropriate for editing.
 	       (if ,replaced
-		   (list
-		    (match-beginning 0) (match-end 0) (current-buffer))
+		   ;; Text inserted next to the match stays outside of it.  An
+		   ;; empty match is after it if BACKWARD, otherwise before it.
+		   (let ((beg (match-beginning 0)) (end (match-end 0)))
+		     (list (copy-marker beg (or (< beg end) ,backward))
+			   (copy-marker end (and (= beg end) ,backward))))
 	         (match-data))
 	       ,search-str ,next-replace ,next-replacement ,match-again
 	       ,offsets)
@@ -3220,7 +3229,8 @@ characters."
                                          ; (substituted regexp)
          (match-offsets nil)             ; match data, relative to the
                                          ; beginning of the match
-         (undid-nothing)
+         (backup-elt nil)                ; stack element of the replaced match
+                                         ; that `backup' went to
          (last-was-act-and-show)
          (update-stack t)
          (replace-count 0)
@@ -3422,15 +3432,6 @@ characters."
 		   (match-beginning 0) (match-end 0)
 		   start end search-string
 		   regexp-flag delimited-flag case-fold-search backward)
-                  ;; A replaced match that `backup' went to has no
-                  ;; groups.  If `undo' did nothing there, find them.
-                  (when (and undid-nothing regexp-flag)
-                    (setq undid-nothing nil
-                          real-match-data
-                          (save-excursion
-                            (goto-char (nth 0 real-match-data))
-                            (looking-at search-string)
-                            (match-data nil real-match-data))))
                   ;; Matched string and next-replacement-replaced
                   ;; stored in stack.
                   (setq search-string-replaced (buffer-substring-no-properties
@@ -3446,6 +3447,11 @@ characters."
                            (set-match-data real-match-data)
                            (match-substitute-replacement
                             next-replacement nocasify literal))))
+                  ;; The buffer has the replacement, not the matched string.
+                  (when backup-elt
+                    (setq search-string-replaced (nth 3 backup-elt)
+                          next-replacement-replaced (nth 4 backup-elt)
+                          match-offsets (nth 7 backup-elt)))
 		  (let* ((replacement-presentation
 			  (if query-replace-show-replacement
 			      (save-match-data
@@ -3503,16 +3509,20 @@ characters."
 					   (t (nth 6 elt))))
 			       (goto-char (nth 0 elt))
 			       (setq replaced (nth 1 elt)
+				     backup-elt (and (eq replaced t) elt)
 				     real-match-data
 				     (replace-match-data
 				      nil real-match-data
-				      (nth 2 elt))
+				      (replace--stack-match elt))
                                      next-replacement (nth 5 elt)))
 			   (message "No previous match")
 			   (ding 'no-terminate)
 			   (sit-for 1)))
 			((or (eq def 'undo) (eq def 'undo-all))
-			 (if (null stack)
+			 (when backup-elt
+			   (push backup-elt stack)
+			   (setq backup-elt nil last-was-act-and-show t))
+			 (if (or (null stack) (eq replaced 'edited))
                              (progn
                                (message "Nothing to undo")
                                (ding 'no-terminate)
@@ -3523,14 +3533,13 @@ characters."
                                  (nocasify t) ; Undo must preserve case (Bug#31073).
                                  search-string
                                  last-replacement)
-                             (setq undid-nothing t)
                              (while (and (< stack-idx stack-len)
                                          stack
                                          (or (null replaced) last-was-act-and-show))
                                (let* ((elt (nth stack-idx stack)))
                                  (setq
                                   stack-idx (1+ stack-idx)
-                                  replaced (nth 1 elt)
+                                  replaced (eq (nth 1 elt) t)
                                   ;; Bind swapped values
                                   ;; (search-string <--> replacement)
                                   search-string (nth (if replaced 4 3) elt)
@@ -3549,7 +3558,7 @@ characters."
                                  (when replaced
                                    (setq stack (nthcdr stack-idx stack))
                                    (goto-char (nth 0 elt))
-                                   (set-match-data (nth 2 elt))
+                                   (set-match-data (replace--stack-match elt))
                                    (setq real-match-data
                                          (save-excursion
                                            (goto-char (match-beginning 0))
@@ -3567,8 +3576,7 @@ characters."
                                             (and offset
                                                  (copy-marker
                                                   (+ (match-beginning 0) offset))))
-                                          (nth 7 elt))
-                                         undid-nothing nil)
+                                          (nth 7 elt)))
                                    (when regexp-flag
                                      (setq next-replacement (nth 5 elt)
                                            nonempty-match
@@ -3600,7 +3608,8 @@ characters."
 				    next-replacement nocasify literal
 				    noedit real-match-data backward)
 				   replace-count (1+ replace-count)))
-			 (setq done t replaced t update-stack (not last-was-act-and-show)))
+			 (setq done t replaced (or replaced t)
+			       update-stack (not last-was-act-and-show)))
 			((eq def 'act-and-exit)
 			 (or replaced
 			     (setq noedit
@@ -3624,7 +3633,7 @@ characters."
                               replaced
                               search-string-replaced
                               next-replacement-replaced next-replacement match-again
-                              match-offsets stack)))
+                              match-offsets backward stack)))
 			((or (eq def 'automatic) (eq def 'automatic-all))
 			 (or replaced
 			     (setq noedit
@@ -3701,7 +3710,10 @@ characters."
 						nil real-match-data))
 			 (replace-dehighlight)
 			 (save-excursion (recursive-edit))
-			 (setq replaced t))
+			 ;; `undo' leaves this match alone.
+			 (when last-was-act-and-show (pop stack))
+			 (setq replaced 'edited backup-elt nil
+			       last-was-act-and-show nil))
 
                         ((eq def 'diff)
                          (let ((display-buffer-overriding-action
@@ -3735,16 +3747,15 @@ characters."
 		    ;; Reset recenter cycling order to initial position.
 		    (setq recenter-last-op nil)))
 		;; Record previous position for ^ when we move on.
-		;; Change markers to numbers in the match data
-		;; since lots of markers slow down editing.
                 (when update-stack
                   (replace--push-stack
                    replaced
                    search-string-replaced
                    next-replacement-replaced next-replacement match-again
-                   match-offsets stack))
+                   match-offsets backward stack))
                 (setq next-replacement-replaced nil
                       search-string-replaced    nil
+                      backup-elt                nil
                       last-was-act-and-show     nil))))))
       (replace-dehighlight)
       (when region-filter
