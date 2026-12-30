@@ -2702,7 +2702,10 @@ treesit_make_ranges (const TSRange *ranges, uint32_t len,
       uint32_t end_byte = range.end_byte + XTS_PARSER (parser)->visible_beg;
       eassert (BUF_BEGV_BYTE (buffer) <= beg_byte);
       eassert (beg_byte <= end_byte);
-      eassert (end_byte <= BUF_ZV_BYTE (buffer));
+      /* The changed ranges of a parser without a range in the narrowed
+	 region can end after it.  */
+      beg_byte = min (beg_byte, BUF_ZV_BYTE (buffer));
+      end_byte = min (end_byte, BUF_ZV_BYTE (buffer));
 
       Lisp_Object lisp_range
 	= Fcons (make_fixnum (buf_bytepos_to_charpos (buffer, beg_byte)),
