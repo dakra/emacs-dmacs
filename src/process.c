@@ -4206,7 +4206,7 @@ usage: (make-network-process &rest ARGS)  */)
 	}
 
 #ifdef HAVE_GETADDRINFO_A
-      if (nowait)
+      if (nowait && socktype != SOCK_DGRAM)
 	{
 	  ptrdiff_t hostlen = SBYTES (host);
 	  struct req
