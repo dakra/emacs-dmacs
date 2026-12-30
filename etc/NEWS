@@ -22,6 +22,81 @@ When you add a new item, use the appropriate mark if you are sure it
 applies, and please also update docstrings as needed.
 
 
+* Changes in emacs-dmacs, compared with GNU Emacs 32.1
+
+These are the new features of the fork emacs-dmacs.  "CHANGES.md" in its
+repository, https://github.com/dakra/emacs-dmacs, also lists the fixes and
+speed-ups.
+
++++
+** Emacs draws its frames with the GPU on macOS and GNU/Linux.
+This adds cursor effects, a border around the selected window, fades of
+windows and popups, translucent backgrounds on macOS, background images
+and videos.  'M-x customize-group RET gpu RET' has the options.  To use
+the stock renderer, set the environment variable EMACS_GPU_DISABLE to 1.
+See the new manual "(gpu) Top".
+
++++
+** Multiple cursors.
+'C->' and 'C-<' add a cursor at the next or previous match of the region
+or on the next or previous line, 'M-s m' adds them at all matches, and
+'C-<mouse-1>' where you click.  Commands that edit or move then do so at
+all of them.  The buffer menu moves from 'C-<down-mouse-1>' to
+'C-S-<down-mouse-1>'.  See "(emacs) Multiple Cursors", and for packages
+"(elisp) Multiple Cursors".
+
++++
+** Overlays can display cursors.
+The overlay property 'secondary-cursor' displays a cursor at the start
+of the overlay.  If its value is a face, the background of that face is
+the color of the cursor, so that packages can show the cursors of other
+people.  See "(elisp) Overlay Properties".
+
++++
+** Regexps in the syntax of Perl.
+'C-M-s', 'C-M-%', 'occur' and other commands that search buffers read a
+regexp in the syntax of the library PCRE2.  'M-s p' changes to Emacs
+syntax and back.  To make Emacs syntax the default, set 'search-pcre' to
+nil.  In Lisp code, '#"\d+"' is such a regexp.  See "(emacs) Regexp
+Search" and "(elisp) PCRE Regexps".
+
++++
+** The replacement commands read both strings in one prompt.
+'M-%', 'C-M-%', 'replace-string' and 'replace-regexp' show the result in
+the buffer while you type.  To replace in the whole buffer instead of
+from point, set 'query-replace-whole-buffer' to non-nil.  To have a
+prompt for each string, set 'query-replace-live' to nil.  See "(emacs)
+Replacement Prompt".
+
++++
+** New minor mode 'minibuffer-popup-mode'.
+It shows the minibuffer in a popup over the text while a command reads
+with completion.  See "(emacs) Completion Popup".
+
++++
+** New minor mode 'indent-guides-mode'.
+It shows vertical lines at the levels of the indentation.  See "(emacs)
+Indent Guides".
+
++++
+** New minor mode 'text-area-width-mode'.
+It limits the text of a buffer to 'fill-column' columns, at the left of
+the window or in its middle.  See "(emacs) Visual Line Mode".
+
++++
+** Notifications on macOS.
+The function 'ns-notifications-notify' posts to the Notification Center,
+with buttons and a field for a reply.  See "(elisp) Desktop
+Notifications".
+
++++
+** Other threads run while a thread waits in 'call-process'.
+A Lisp thread can call programs with 'call-process', 'process-file' and
+similar functions without blocking the rest of Emacs.  Calls in the main
+thread work as before.  See "(elisp) Synchronous Processes".
+
+
+
 * Installation Changes in Emacs 32.1
 
 ** Changed startup options for 'emacsclient' in "emacsclient.desktop".

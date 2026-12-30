@@ -292,6 +292,7 @@ Completion}.
 * Completion Exit::          Completion and minibuffer text submission.
 * Completion Styles::        How completion matches are chosen.
 * Completion Options::       Options for completion.
+* Completion Popup::         Completing in a popup over the text.
 @end menu
 
 @node Completion Example
@@ -855,25 +856,67 @@ face.  The default value of this variable is
 highlighting.  This feature uses the special text property
 @code{cursor-face}.
 
-@cindex mode, minibuffer-popup
+@node Completion Popup
+@subsection Completing in a Popup
+@cindex mode, Minibuffer Popup
+@cindex popup, for completion
+@cindex child frame, for completion
+
 @findex minibuffer-popup-mode
+  The global minor mode @code{minibuffer-popup-mode} shows the minibuffer in
+a popup over the text while a command reads an argument with completion.  The
+minibuffer itself is there, so Icomplete mode (@pxref{Icomplete}) and
+packages that show candidates in the minibuffer, such as Vertico, work in it.
+On text terminals the mode has no effect.
+
 @vindex minibuffer-popup-position
 @vindex minibuffer-popup-width
+  @code{minibuffer-popup-position} says where the popup is.  It has the form
+@w{@code{(@var{area} . @var{place})}}: @var{area} is @code{window} for the
+selected window or @code{frame} for the whole frame, and @var{place} is
+@code{top}, @code{center} or @code{bottom}.  The default is @w{@code{(window .
+bottom)}}.  @code{minibuffer-popup-width} is the width of the popup as a
+fraction of the width of that area, by default 0.95.
+
+  While the popup is open, you can go to other windows and back to it with
+the commands of Windmove (@pxref{Window Convenience}).  For them, the popup is
+above the window that it covers if @var{place} is @code{top}, and below it
+otherwise.  If @var{area} is @code{frame}, it is above or below all windows.
+
 @vindex minibuffer-popup-min-height
+  The popup is as high as the text in it, and at least
+@code{minibuffer-popup-min-height} lines.  It gets higher while you type if
+necessary, but not lower.  To give it its full height from the start, set this
+option to the largest number of lines that it shows: for Vertico,
+@code{vertico-count} plus one for the prompt; for Icomplete Vertical mode, the
+number of lines that @code{max-mini-window-height} allows (@pxref{Minibuffer
+Edit}), but at most 25.
+
 @vindex minibuffer-popup-commands
+  In @code{minibuffer-popup-commands}, you can choose another position and
+width for single commands.  An element with only the name of a command makes
+that command use the ordinary minibuffer.
+
 @vindex minibuffer-popup-parameters
-  The global minor mode @code{minibuffer-popup-mode} shows the
-minibuffer in a child frame over the text while a command reads an
-argument with completion.  This has an effect only on graphical
-displays.  @code{minibuffer-popup-position} says whether the child
-frame is at the top, in the center or at the bottom, and whether of the
-selected window or of the whole frame.  @code{minibuffer-popup-width} is
-its width as a fraction of the width of that area.  The child frame is
-as high as the text in it, and at least
-@code{minibuffer-popup-min-height} lines.  With
-@code{minibuffer-popup-commands} you can choose another place and width
-for certain commands, or let them use the ordinary minibuffer.
-@code{minibuffer-popup-parameters} has additional frame parameters.
+@vindex minibuffer-popup-border@r{ face}
+  @code{minibuffer-popup-parameters} is a list of additional frame parameters
+(@pxref{Frame Parameters,,, elisp, The Emacs Lisp Reference Manual}).  The
+background of the face @code{minibuffer-popup-border} is the color of the
+border.
+
+  For example, this shows @kbd{M-x} in the middle of the frame, at 80% of its
+width, reads file names for @kbd{C-x C-f} in the ordinary minibuffer, and
+makes the popups translucent:
+
+@lisp
+(setopt minibuffer-popup-commands
+        '((execute-extended-command (frame . center) 0.8)
+          (find-file))
+        minibuffer-popup-parameters
+        '((left-fringe . 4) (right-fringe . 4)
+          (alpha-background . 70)))
+(minibuffer-popup-mode)
+@end lisp
 
 @node Minibuffer History
 @section Minibuffer History

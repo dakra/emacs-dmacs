@@ -1,0 +1,286 @@
+@c This is part of the Emacs manual.
+@c Copyright (C) 2026 Free Software Foundation, Inc.
+@c See file emacs.texi for copying conditions.
+@node Multiple Cursors
+@chapter Editing with Multiple Cursors
+@cindex multiple cursors
+@cindex cursors, multiple
+
+  A buffer can have several cursors.  Commands that edit or move then do so
+at all of them: you change similar places at once and see all the results
+while you type.  One undo takes back what a command did at every cursor.
+
+  Point is the @dfn{main cursor}.  The mode line shows the number of cursors,
+for example @samp{mc:6}, while there are several.
+
+@menu
+* Adding Cursors::          At matches, on lines, or with the mouse.
+* Using Cursors::           Keys and commands while there are several.
+* Cursor Commands::         Which commands run at all cursors.
+* Cursors Package::         For users of the package @file{multiple-cursors}.
+@end menu
+
+@node Adding Cursors
+@section Adding Cursors
+
+@table @kbd
+@item C->
+@itemx M-S-@key{DOWN}
+@kindex C->
+@kindex M-S-DOWN
+@findex multi-cursor-mark-next
+If the region is active, add a cursor at the next match of its text.
+Otherwise, add one on the next line, in the same column
+(@code{multi-cursor-mark-next}).
+
+@item C-<
+@itemx M-S-@key{UP}
+@kindex C-<
+@kindex M-S-UP
+@findex multi-cursor-mark-previous
+The same with the previous match or line
+(@code{multi-cursor-mark-previous}).
+
+@item M-s m
+@kindex M-s m
+@findex multi-cursor-mark-all-dwim
+Add cursors at all matches of the region, or of the symbol at point
+(@code{multi-cursor-mark-all-dwim}).
+
+@item C-mouse-1
+@kindex C-mouse-1
+@findex multi-cursor-toggle-at-mouse
+Add a cursor where you click, or remove the one that is there
+(@code{multi-cursor-toggle-at-mouse}).
+@end table
+
+  With a numeric argument, @kbd{C->} and @kbd{C-<} add that many cursors.  A
+text terminal often cannot send these two keys; use @kbd{M-S-@key{DOWN}} and
+@kbd{M-S-@key{UP}} there.  Folded lines get no cursor, while a match in folded
+text does, and the fold is opened.  Upper and lower case are always
+distinguished.  On macOS, @code{context-menu-mode} uses @kbd{C-mouse-1} for
+the context menu.
+
+  For example, these lines are to become CSS variables:
+
+@example
+base #002b36
+text #839496
+link #268bd2
+@end example
+
+@noindent
+Go to the beginning of the first line and type @kbd{C-u 2 C->}, which adds
+cursors on the two lines below it.  Then type @kbd{--}, @kbd{M-f}, @kbd{:},
+@kbd{C-e} and @kbd{;}, and finally @kbd{C-g} to remove the cursors:
+
+@example
+--base: #002b36;
+--text: #839496;
+--link: #268bd2;
+@end example
+
+  @kbd{M-s m} looks for matches in the current function first.  Type it again
+for those in the whole buffer.  Without an active region, it matches the
+symbol at point only where that is a whole symbol; type @kbd{M-s m} once more
+to match it also inside of other symbols.  If the region has several lines,
+the command reads a text and adds cursors at its matches in the region; with
+@kbd{C-u}, it adds a cursor on each line instead.
+
+  To have a cursor at each match of a regexp, type the regexp in the prompt of
+@kbd{C-M-%} and then @kbd{M-s m}.  @xref{Replacement Prompt}.
+
+  These commands have no keys:
+
+@table @code
+@item multi-cursor-edit-lines
+@findex multi-cursor-edit-lines
+@vindex multi-cursor-edit-lines-short-lines
+Add a cursor on each line of the region, in the column of point.  On a line
+that is too short, the cursor is at its end.  To extend such lines with
+whitespace, use a prefix argument, and to leave them out, a negative one.  The
+user option @code{multi-cursor-edit-lines-short-lines} changes what happens
+without a prefix argument.
+
+@item multi-cursor-mark-all
+@findex multi-cursor-mark-all
+Add cursors at all matches of the region in the buffer.
+
+@item multi-cursor-mark-all-in-region
+@findex multi-cursor-mark-all-in-region
+Read a text and add cursors at all its matches in the region.
+
+@item multi-cursor-mark-next-symbol
+@itemx multi-cursor-mark-previous-symbol
+@findex multi-cursor-mark-next-symbol
+@findex multi-cursor-mark-previous-symbol
+Add a cursor at the next or previous place where the symbol at point is a
+whole symbol.  @kbd{C->} and @kbd{C-<} then also look for whole symbols.
+
+@item multi-cursor-mark-more
+@findex multi-cursor-mark-more
+Add a cursor like @kbd{C->}, and then use the arrow keys: @key{DOWN} and
+@key{UP} add one in that direction, and @key{RIGHT} and @key{LEFT} skip a
+match or remove a cursor.  The echo area says which one does what.
+@end table
+
+@node Using Cursors
+@section Using Several Cursors
+
+  While there are several cursors, these keys have another meaning:
+
+@table @kbd
+@item C-.
+@kindex C-. @r{(multiple cursors)}
+@findex multi-cursor-skip
+Skip a match or a line: move the last cursor to the next one.  If you added
+cursors backward, move the first cursor to the previous one instead
+(@code{multi-cursor-skip}).
+
+@item C-,
+@kindex C-, @r{(multiple cursors)}
+@findex multi-cursor-unmark
+Remove the cursor that @kbd{C-.} would move (@code{multi-cursor-unmark}).
+After @kbd{C-v} or @kbd{M-v}, remove the main cursor instead and go on to the
+next one in that direction.
+
+@item C-v
+@itemx M-v
+@kindex C-v @r{(multiple cursors)}
+@kindex M-v @r{(multiple cursors)}
+@findex multi-cursor-next-cursor
+@findex multi-cursor-previous-cursor
+Make the next (@code{multi-cursor-next-cursor}) or previous cursor
+(@code{multi-cursor-previous-cursor}) the main one, and scroll the window to
+it if necessary.
+
+@item C-g
+@kindex C-g @r{(multiple cursors)}
+@findex multi-cursor-quit
+Deactivate the regions.  If none is active, remove all cursors but the main
+one (@code{multi-cursor-quit}).
+@end table
+
+@findex multi-cursor-skip-next
+@findex multi-cursor-skip-previous
+@findex multi-cursor-unmark-next
+@findex multi-cursor-unmark-previous
+  With @code{multi-cursor-skip-next}, @code{multi-cursor-skip-previous},
+@code{multi-cursor-unmark-next} and @code{multi-cursor-unmark-previous}, you
+say in which direction to skip or remove.
+
+  Each cursor has its own kill ring.  @kbd{C-w} kills a text at every cursor,
+and @kbd{C-y} yanks at each cursor the text that was killed there.  If the
+cursors have killed different texts when you remove them, @kbd{C-x r y}
+inserts these below each other (@pxref{Rectangles}).
+
+  The following commands work on all cursors or their regions:
+
+@table @code
+@item multi-cursor-align
+@findex multi-cursor-align
+Insert spaces before the cursors, so that all are in the same column.  With a
+prefix argument, read the character to insert.
+
+@item multi-cursor-insert-numbers
+@findex multi-cursor-insert-numbers
+Insert 0 at the first cursor, 1 at the second and so on.  A numeric argument is
+the number to begin with.
+
+@item multi-cursor-insert-letters
+@findex multi-cursor-insert-letters
+Insert @samp{a}, @samp{b} and so on.
+
+@item multi-cursor-sort-regions
+@itemx multi-cursor-reverse-regions
+@findex multi-cursor-sort-regions
+@findex multi-cursor-reverse-regions
+Sort the texts of the regions alphabetically, or reverse their order.
+
+@item multi-cursor-hide-unmatched-lines-mode
+@findex multi-cursor-hide-unmatched-lines-mode
+@vindex multi-cursor-hide-unmatched-lines-context
+Toggle whether lines that are not near a cursor are hidden.  The user option
+@code{multi-cursor-hide-unmatched-lines-context} is the number of lines to show
+on each side of a cursor, by default 2.
+@end table
+
+@vindex secondary-cursor@r{ face}
+  The other cursors look like the main one and blink with it.  To give them a
+color of their own, set the background of the face @code{secondary-cursor}:
+
+@lisp
+(set-face-background 'secondary-cursor "orange")
+@end lisp
+
+@noindent
+Text terminals show them in this face.
+
+@node Cursor Commands
+@section Which Commands Run at All Cursors
+
+  Most commands that change the text or move point run at every cursor.
+Others run once, for example those that scroll, save the buffer, select
+another window or search.  In particular, incremental search moves only the
+main cursor.  A command that asks you something asks once, and uses the
+answer at all cursors.  In a narrowed buffer (@pxref{Narrowing}), commands
+run only at the cursors in the accessible portion.
+
+@vindex multi-cursor-commands-for-all
+@vindex multi-cursor-commands-once
+  If Emacs does not know a command, it runs it at the main cursor, and repeats
+it at the others if it changed the text, point, the mark or the kill ring.  You
+can decide otherwise: list commands that should run at all cursors in
+@code{multi-cursor-commands-for-all}, and those that should run once in
+@code{multi-cursor-commands-once}.  For example, to evaluate the expression
+before every cursor with @kbd{C-x C-e}:
+
+@lisp
+(setopt multi-cursor-commands-for-all '(eval-last-sexp))
+@end lisp
+
+  @xref{Multiple Cursors,,, elisp, The Emacs Lisp Reference Manual}, for how a
+package can say this for its own commands.
+
+@node Cursors Package
+@section Coming from the Package @file{multiple-cursors}
+
+  These commands correspond to those of the package:
+
+@multitable {@code{mc/skip-to-previous-like-this}} {@kbd{M-s m} in the prompt of @kbd{C-M-%}}
+@headitem Package @tab Emacs
+@item @code{mc/mark-next-like-this}
+@tab @kbd{C->}
+@item @code{mc/mark-previous-like-this}
+@tab @kbd{C-<}
+@item @code{mc/mark-next-symbol-like-this}
+@tab @code{multi-cursor-mark-next-symbol}
+@item @code{mc/skip-to-next-like-this}
+@tab @kbd{C-.}
+@item @code{mc/unmark-next-like-this}
+@tab @kbd{C-,}
+@item @code{mc/mark-all-dwim}
+@tab @kbd{M-s m}
+@item @code{mc/mark-all-like-this}
+@tab @code{multi-cursor-mark-all}
+@item @code{mc/mark-all-in-region-regexp}
+@tab @kbd{M-s m} in the prompt of @kbd{C-M-%}
+@item @code{mc/edit-lines}
+@tab @code{multi-cursor-edit-lines}
+@item @code{mc/edit-ends-of-lines}
+@tab @code{multi-cursor-edit-lines}, then @kbd{C-e}
+@item @code{mc/add-cursor-on-click}
+@tab @kbd{C-mouse-1}
+@item @code{mc/cycle-forward}
+@tab @kbd{C-v}
+@item @code{mc/vertical-align-with-space}
+@tab @code{multi-cursor-align}
+@end multitable
+
+  Emacs never asks whether to run a command at all cursors, and does not read
+the file @file{.mc-lists.el}.  Put commands for which it guesses wrong into
+@code{multi-cursor-commands-for-all} or @code{multi-cursor-commands-once}
+(@pxref{Cursor Commands}).  @key{RET} inserts a newline at every cursor; only
+@kbd{C-g} removes the cursors.  There are no commands that correspond to
+@code{mc/mark-pop}, @code{mc/mark-sgml-tag-pair} and
+@code{set-rectangular-region-anchor}.

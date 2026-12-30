@@ -1,0 +1,6 @@
+emacs	node	../emacs/
+elisp	node	../elisp/
+gpu	node	../gpu/
+transient	node	https://www.gnu.org/software/emacs/manual/html_node/transient/
+vtable	node	https://www.gnu.org/software/emacs/manual/html_node/vtable/
+compat	mono	https://elpa.gnu.org/packages/doc/compat.html

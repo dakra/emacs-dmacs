@@ -2906,7 +2906,7 @@ nonblank character on that line.  If @var{arg} is omitted or
 
   Redisplay can show vertical lines in the indentation of the lines of a
 buffer.  The minor mode @code{indent-guides-mode} turns them on
-(@pxref{Indent Convenience,,, emacs, The GNU Emacs Manual}).  They are not
+(@pxref{Indent Guides,,, emacs, The GNU Emacs Manual}).  They are not
 part of the buffer or its text properties.
 
 @defvar indent-guides

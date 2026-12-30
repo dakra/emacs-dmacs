@@ -917,14 +917,47 @@ PCRE2, incremental regexp search, regexp replacement
 (@pxref{Other Repeating Search}) read a regexp in the syntax of Perl, as
 the manual page @code{pcre2pattern} describes it: for example,
 @samp{(foo|bar)\d+}, where Emacs syntax has
-@samp{\(foo\|bar\)[0-9]+}.  @xref{PCRE Regexps,,, elisp, The Emacs Lisp
-Reference Manual}, for how they behave in Emacs.  Type @kbd{M-s p} during
-an incremental search (@code{isearch-toggle-pcre}) or while entering the
+@samp{\(foo\|bar\)[0-9]+}.  So do @kbd{M-x flush-lines}, @kbd{M-x
+highlight-regexp}, the RE Builder, the commands of Dired and Ibuffer that
+mark by regexp, and @kbd{M-x project-search}.  @kbd{M-x
+project-find-regexp} reads Emacs syntax.  @xref{PCRE Regexps,,, elisp,
+The Emacs Lisp Reference Manual}, for how PCRE regexps behave in Emacs.
+
+  Type @kbd{M-s p} during an incremental search (@code{isearch-toggle-pcre}) or while entering the
 regexp in the minibuffer (@code{read-regexp-toggle-pcre}) to change
 between the two.  In an incremental search, the prompt says @samp{PCRE}
 or @samp{Regexp}.  To make Emacs syntax the default, set
 @code{search-pcre} to @code{nil}.  The examples in this manual, and
 regexps in user options, have Emacs syntax.
+
+  These are the most common differences:
+
+@multitable {the character @samp{(}, @samp{)}, @samp{|}, @samp{@{} or @samp{@}}} {@samp{\(?:foo\|bar\)}} {@samp{(?:foo|bar)}}
+@headitem To match @tab Emacs @tab PCRE
+@item a group
+@tab @samp{\(foo\)} @tab @samp{(foo)}
+@item one of several alternatives
+@tab @samp{foo\|bar} @tab @samp{foo|bar}
+@item two or three times
+@tab @samp{x\@{2,3\@}} @tab @samp{x@{2,3@}}
+@item one of these characters: @samp{( ) | @{ @}}
+@tab @samp{(} @tab @samp{\(}
+@item a digit
+@tab @samp{[0-9]} @tab @samp{\d}
+@item whitespace
+@tab @samp{\s-} @tab @samp{\s}
+@item a whole word
+@tab @samp{\<foo\>} @tab @samp{\bfoo\b}
+@item a whole symbol
+@tab @samp{\_<foo\_>} @tab no equivalent
+@item the start or end of the buffer
+@tab @samp{\`} or @samp{\'} @tab @samp{\A} or @samp{\z}
+@item only before or after something
+@tab no equivalent @tab @samp{foo(?=bar)}, @samp{(?<=foo)bar}
+@end multitable
+
+  In a replacement string, @samp{\&} and @samp{\1} have the same meaning with
+both kinds of syntax (@pxref{Regexp Replace}).
 
 @table @kbd
 @item C-M-s
@@ -2044,39 +2077,70 @@ search string a regexp:
 
 @table @kbd
 @item M-s r
-Toggle whether the search string is a regexp.
+@kindex M-s r @r{(replacement prompt)}
+@findex query-replace-live-toggle-regexp
+Toggle whether the search string is a regexp
+(@code{query-replace-live-toggle-regexp}).
 
 @item M-s p
+@kindex M-s p @r{(replacement prompt)}
+@findex query-replace-live-toggle-pcre
 Toggle between PCRE and Emacs syntax for the regexp.  If the search
-string is not a regexp, make it one in PCRE syntax.
+string is not a regexp, make it one in PCRE syntax
+(@code{query-replace-live-toggle-pcre}).
 
 @item M-s w
-Toggle whether to replace only matches that are whole words.
+@kindex M-s w @r{(replacement prompt)}
+@findex query-replace-live-toggle-word
+Toggle whether to replace only matches that are whole words
+(@code{query-replace-live-toggle-word}).
 
 @item M-s c
-Toggle whether to ignore case.
+@kindex M-s c @r{(replacement prompt)}
+@findex query-replace-live-toggle-case-fold
+Toggle whether to ignore case (@code{query-replace-live-toggle-case-fold}).
 
 @item M-s l
+@kindex M-s l @r{(replacement prompt)}
+@findex query-replace-live-toggle-lax-whitespace
 Toggle whether a space matches any whitespace (@pxref{Replacement and Lax
-Matches}).  This has no effect on regexps in PCRE syntax.
+Matches}).  This has no effect on regexps in PCRE syntax
+(@code{query-replace-live-toggle-lax-whitespace}).
 
 @item M-s d
-Toggle the direction of the replacement.
+@kindex M-s d @r{(replacement prompt)}
+@findex query-replace-live-toggle-backward
+Toggle the direction of the replacement
+(@code{query-replace-live-toggle-backward}).
 
 @item M-s q
-Toggle whether to ask about each match.
+@kindex M-s q @r{(replacement prompt)}
+@findex query-replace-live-toggle-query
+Toggle whether to ask about each match
+(@code{query-replace-live-toggle-query}).
 
 @item M-s @key{SPC}
+@kindex M-s SPC @r{(replacement prompt)}
+@findex query-replace-live-toggle-buffer
+@vindex query-replace-whole-buffer
 Toggle whether to replace in the whole buffer, instead of in the region
-or from point.
+or from point (@code{query-replace-live-toggle-buffer}).  If the user
+option @code{query-replace-whole-buffer} is non-@code{nil}, the prompt
+begins with the whole buffer when the region is not active.
 
 @item M-s a
+@kindex M-s a @r{(replacement prompt)}
+@findex query-replace-live-query-from-match
 Replace, starting at the match selected with @kbd{C-s} or @kbd{C-r}, and
-ask about each match from there.
+ask about each match from there
+(@code{query-replace-live-query-from-match}).
 
 @item M-s m
-Do not replace, but put a cursor at each match, so that you can edit all
-of them at once.  The matches become the regions of the cursors.
+@kindex M-s m @r{(replacement prompt)}
+@findex query-replace-live-mark-all
+Do not replace, but put a cursor at each match, so that you can edit all of
+them at once (@code{query-replace-live-mark-all}).  @xref{Multiple Cursors}.
+The matches become the regions of the cursors.
 @end table
 
 @noindent
