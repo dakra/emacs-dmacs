@@ -8187,6 +8187,8 @@ reseat (struct it *it, struct text_pos pos, bool force_p)
   ptrdiff_t original_pos = IT_CHARPOS (*it);
 
   reseat_1 (it, pos, false);
+  if (force_p)
+    it->ignore_overlay_strings_at_pos_p = false;
 
   if (current_buffer->long_line_optimizations_p)
     {
@@ -8300,6 +8302,7 @@ reseat_1 (struct it *it, struct text_pos pos, bool set_stop_p)
     {
       it->stop_charpos = CHARPOS (pos);
       it->base_level_stop = CHARPOS (pos);
+      it->ignore_overlay_strings_at_pos_p = false;
     }
   /* This make the information stored in it->cmp_it invalidate.  */
   it->cmp_it.id = -1;
