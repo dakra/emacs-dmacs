@@ -2982,7 +2982,7 @@ Note: Other faces cannot inherit from the cursor face."
 
 (defface secondary-cursor
   '((((type tty)) :inverse-video t))
-  "Face for the cursors of overlays with a `secondary-cursor' property.
+  "Face for the cursors of overlays whose `secondary-cursor' property is t.
 On a graphical display, only the `:background' attribute is meaningful:
 it is the color of these cursors.  If it is unspecified, they have the
 color of the window's cursor."

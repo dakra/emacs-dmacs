@@ -360,9 +360,10 @@ struct window
     int phys_cursor_ascent, phys_cursor_height;
 
     /* Type and width of the secondary cursors last drawn on the
-       window.  */
-    enum text_cursor_kinds secondary_cursor_type;
-    int secondary_cursor_width;
+       window, and of those that have a color of their own, which are
+       steady.  */
+    enum text_cursor_kinds secondary_cursor_type, steady_cursor_type;
+    int secondary_cursor_width, steady_cursor_width;
 
     /* Color of the secondary cursors, or FACE_TTY_DEFAULT_COLOR if they
        have the color of the main cursor.  */

@@ -3386,15 +3386,11 @@ compare_overlays (const void *v1, const void *v2)
     return XLI (s1->overlay) < XLI (s2->overlay) ? -1 : 1;
 }
 
-void
-make_sortvec_item (struct sortvec *item, Lisp_Object overlay)
+/* Set the priorities of ITEM from TEM, the value of a `priority'
+   property.  */
+static void
+set_sortvec_priority (struct sortvec *item, Lisp_Object tem)
 {
-  Lisp_Object tem;
-  /* This overlay is good and counts: put it into sortvec.  */
-  item->overlay = overlay;
-  item->beg = OVERLAY_START (overlay);
-  item->end = OVERLAY_END (overlay);
-  tem = Foverlay_get (overlay, Qpriority);
   if (NILP (tem))
     {
       item->priority = 0;
@@ -3413,6 +3409,30 @@ make_sortvec_item (struct sortvec *item, Lisp_Object overlay)
       item->spriority = FIXNUMP (cdr) ? XFIXNUM (cdr) : 0;
     }
 }
+
+void
+make_sortvec_item (struct sortvec *item, Lisp_Object overlay)
+{
+  /* This overlay is good and counts: put it into sortvec.  */
+  item->overlay = overlay;
+  item->beg = OVERLAY_START (overlay);
+  item->end = OVERLAY_END (overlay);
+  set_sortvec_priority (item, Foverlay_get (overlay, Qpriority));
+}
+
+/* Return true if OVERLAY takes precedence over an overlay from BEG to
+   END that has the priority PRIORITY.  */
+bool
+overlay_hides_range_p (Lisp_Object overlay, ptrdiff_t beg, ptrdiff_t end,
+		       Lisp_Object priority)
+{
+  struct sortvec item, range = { .overlay = Qnil, .beg = beg, .end = end };
+
+  make_sortvec_item (&item, overlay);
+  set_sortvec_priority (&range, priority);
+  return compare_overlays (&range, &item) < 0;
+}
+
 /* Sort an array of overlays by priority.  The array is modified in place.
    The return value is the new size; this may be smaller than the original
    size if some of the overlays were invalid or were window-specific.  */

@@ -2611,7 +2611,7 @@ replace_window (Lisp_Object old, Lisp_Object new, bool setflag)
 #ifdef HAVE_WINDOW_SYSTEM
       n->phys_cursor_type = NO_CURSOR;
       n->phys_cursor_width = -1;
-      n->secondary_cursor_type = NO_CURSOR;
+      n->secondary_cursor_type = n->steady_cursor_type = NO_CURSOR;
       n->secondary_cursor_color = FACE_TTY_DEFAULT_COLOR;
 #endif
       n->must_be_updated_p = false;
@@ -4654,7 +4654,7 @@ make_window (void)
 #ifdef HAVE_WINDOW_SYSTEM
   w->phys_cursor_type = NO_CURSOR;
   w->phys_cursor_width = -1;
-  w->secondary_cursor_type = NO_CURSOR;
+  w->secondary_cursor_type = w->steady_cursor_type = NO_CURSOR;
   w->secondary_cursor_color = FACE_TTY_DEFAULT_COLOR;
 #endif
   w->sequence_number = ++sequence_number;

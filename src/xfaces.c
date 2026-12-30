@@ -7386,7 +7386,7 @@ face_at_string_position (struct window *w, Lisp_Object string,
 
    W is a window in the frame where faces are (to be) realized.
 
-   FACE_NAME is named face to merge.
+   FACE_NAME is named face to merge, or an anonymous face.
 
    If FACE_NAME is nil, FACE_ID is face_id of realized face to merge.
 
@@ -7422,7 +7422,9 @@ merge_faces (struct window *w, Lisp_Object face_name, int face_id,
   /* Begin with attributes from the base face.  */
   memcpy (attrs, base_face->lface, sizeof attrs);
 
-  if (!NILP (face_name))
+  if (CONSP (face_name))
+    merge_face_ref (w, f, face_name, attrs, false, NULL, 0);
+  else if (!NILP (face_name))
     {
       if (!merge_named_face (w, f, face_name, attrs, NULL, 0))
 	return base_face_id;

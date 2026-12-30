@@ -2070,13 +2070,52 @@ overlay is made invisible, the string will not be displayed.
 @kindex secondary-cursor @r{(overlay property)}
 @item secondary-cursor
 If this property is non-@code{nil}, a cursor is displayed at the start of
-the overlay, which can be empty.  On a graphical display, it looks like
-the cursor of the window that shows the buffer, and blinks together with
-it.  If the face @code{secondary-cursor} specifies a background, that is
-its color.  A text terminal shows the character at this position in the
-face @code{secondary-cursor}.  The property does not move point, and
-commands ignore it; it is meant for packages that edit at several
-positions at once.
+the overlay, which can be empty.  The property does not move point, and
+commands ignore it.
+
+If the value is @code{t}, the cursor looks like the cursor of the window
+that shows the buffer, and blinks together with it.  If the face
+@code{secondary-cursor} specifies a background, that is its color.  This
+is meant for packages that edit at several positions at once.
+
+If the value is a face, that is, a symbol other than @code{t} or an
+anonymous face such as @code{(:background "orange")}, the background of
+that face is the color of the cursor.  Without a background, the color is
+the one for @code{t}.  Such a cursor does not blink, and in all windows
+that show the buffer it has the shape that @code{cursor-type} specifies,
+or is not displayed if that is @code{nil}.  This is meant for the cursors
+of other people who edit the same text.
+
+A text terminal shows the character at this position in the face
+@code{secondary-cursor}, or in the face that is the value if it changes
+the background.
+
+If several overlays have a cursor at the same position, the one with the
+highest priority is displayed.  The cursor of the window is always on
+top.
+
+This function shows the cursor of another person at @var{position}, or
+moves it there.  Users can change its color by customizing the face:
+
+@example
+@group
+(defface my-peer-cursor '((t :background "orange"))
+  "Face for the cursor of the other person.")
+(defvar-local my-peer-overlay nil)
+@end group
+
+@group
+(defun my-show-peer (position)
+  (if my-peer-overlay
+      (move-overlay my-peer-overlay position position)
+    (setq my-peer-overlay (make-overlay position position))
+    (overlay-put my-peer-overlay
+                 'secondary-cursor 'my-peer-cursor)))
+@end group
+@end example
+
+@noindent
+@code{(delete-overlay my-peer-overlay)} removes the cursor.
 
 @item line-prefix
 This property specifies a display spec to prepend to each

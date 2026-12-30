@@ -1303,6 +1303,7 @@ row_equal_p (struct glyph_row *a, struct glyph_row *b, bool mouse_face_p)
 	  || a->cursor_in_fringe_p != b->cursor_in_fringe_p
 	  || (a->secondary_cursor_in_fringe_p
 	      != b->secondary_cursor_in_fringe_p)
+	  || a->secondary_cursor_face_id != b->secondary_cursor_face_id
 	  || a->left_fringe_bitmap != b->left_fringe_bitmap
 	  || a->left_fringe_face_id != b->left_fringe_face_id
 	  || a->left_fringe_offset != b->left_fringe_offset
@@ -5097,6 +5098,8 @@ update_window_line (struct window *w, int vpos, bool *mouse_face_overwritten_p)
 	  || desired_row->cursor_in_fringe_p != current_row->cursor_in_fringe_p
 	  || (desired_row->secondary_cursor_in_fringe_p
 	      != current_row->secondary_cursor_in_fringe_p)
+	  || (desired_row->secondary_cursor_face_id
+	      != current_row->secondary_cursor_face_id)
 	  || desired_row->overlay_arrow_bitmap != current_row->overlay_arrow_bitmap
 	  || current_row->redraw_fringe_bitmaps_p
 	  || desired_row->mode_line_p != current_row->mode_line_p

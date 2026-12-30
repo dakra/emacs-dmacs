@@ -1829,5 +1829,6 @@ INLINE_HEADER_END
 
 int compare_overlays (const void *v1, const void *v2);
 void make_sortvec_item (struct sortvec *item, Lisp_Object overlay);
+bool overlay_hides_range_p (Lisp_Object, ptrdiff_t, ptrdiff_t, Lisp_Object);
 
 #endif /* EMACS_BUFFER_H */

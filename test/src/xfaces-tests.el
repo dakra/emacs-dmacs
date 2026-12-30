@@ -147,6 +147,41 @@ Skip the current test if there is no pseudo terminal."
     (should (string-search "\e[1mxfaces-tests" (nth 3 output)))
     (should-not (string-search "\e[7m\e[1mxfaces-tests" (nth 3 output)))))
 
+(ert-deftest xfaces-test-secondary-cursor-face ()
+  "Test faces as values of the overlay property `secondary-cursor'."
+  (skip-when (memq system-type '(windows-nt ms-dos)))
+  (let ((output
+         (xfaces-tests--terminal-output
+          '(progn
+             (defface xfaces-tests-cursor '((t :background "red")) "")
+             (switch-to-buffer "xfaces-tests")
+             (insert "abcdef")
+             (setq xfaces-tests-o (make-overlay 3 3))
+             (overlay-put xfaces-tests-o 'secondary-cursor
+                          'xfaces-tests-cursor))
+          '(overlay-put xfaces-tests-o 'secondary-cursor
+                        '(:background "green"))
+          ;; The overlay with the highest priority decides.
+          '(let ((o (make-overlay 3 3)))
+             (overlay-put o 'priority 1)
+             (overlay-put o 'secondary-cursor '(:background "blue")))
+          '(overlay-put xfaces-tests-o 'priority 2)
+          '(overlay-put xfaces-tests-o 'secondary-cursor t)
+          '(move-overlay xfaces-tests-o 5 5)
+          '(remove-overlays)
+          ;; A face without a background.
+          '(overlay-put (make-overlay 3 3) 'secondary-cursor
+                        '(:foreground "red")))))
+    (should (string-search "ab\e[41mc" (nth 0 output)))
+    (should (string-search "\e[42mc" (nth 1 output)))
+    (should (string-search "\e[44mc" (nth 2 output)))
+    (should (string-search "\e[42mc" (nth 3 output)))
+    (should (string-search "\e[7mc" (nth 4 output)))
+    (should (string-search "\e[44mc" (nth 5 output)))
+    (should (string-search "\e[7me" (nth 5 output)))
+    (should (string-search "cde" (nth 6 output)))
+    (should (string-match-p "\e\\[7m.*c" (nth 7 output)))))
+
 (ert-deftest xfaces-test-face-change-odd-references ()
   "Test changing a face while unusual face references are in effect.
 The change must neither signal an error nor hang."

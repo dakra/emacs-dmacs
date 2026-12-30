@@ -25978,8 +25978,9 @@ charpos_not_in_row_p (struct glyph_row *row, struct glyph *glyph,
 
 /* Mark the glyphs of ROW, which IT has just displayed, that secondary
    cursors are on.  There is one at the start of every overlay with a
-   non-nil `secondary-cursor' property.  A text terminal shows them with
-   the face of that name.  */
+   non-nil `secondary-cursor' property.  If the value is a face, that gives
+   the cursor its color.  A text terminal shows the cursors with that face or
+   the one named `secondary-cursor'.  */
 
 static void
 mark_secondary_cursors (struct it *it, struct glyph_row *row)
@@ -25988,6 +25989,11 @@ mark_secondary_cursors (struct it *it, struct glyph_row *row)
   ptrdiff_t beg = MATRIX_ROW_START_CHARPOS (row);
   ptrdiff_t end = MATRIX_ROW_END_CHARPOS (row);
   struct itree_node *node;
+  /* The overlay whose cursor was marked last, the glyph, and the face that
+     the glyph has without a cursor.  */
+  Lisp_Object last = Qnil;
+  struct glyph *last_glyph = NULL;
+  int base_face_id = DEFAULT_FACE_ID;
 
   /* END + 1 includes an overlay that starts at the end of a narrowed
      buffer.  */
@@ -25995,9 +26001,11 @@ mark_secondary_cursors (struct it *it, struct glyph_row *row)
     {
       ptrdiff_t charpos = node->begin;
       struct cursor_pos pos = { .vpos = -1 };
+      Lisp_Object value;
 
       if (charpos < beg || charpos > end
-	  || NILP (Foverlay_get (node->data, Qsecondary_cursor))
+	  || (value = Foverlay_get (node->data, Qsecondary_cursor),
+	      NILP (value))
 	  || !overlay_matches_window (w, node->data)
 	  || (charpos == CHARPOS (row->start.pos)
 	      && (it->start_cursor_above_p
@@ -26020,23 +26028,55 @@ mark_secondary_cursors (struct it *it, struct glyph_row *row)
 	/* The window is scrolled horizontally to the end of the line, and
 	   no truncation sign covers that.  */
 	glyph = first;
-      else if (charpos_not_in_row_p (row, glyph, charpos))
+      else if (charpos_not_in_row_p (row, glyph, charpos)
+	       || !(glyph || row->exact_window_width_line_p))
 	continue;
+
+      /* Of several cursors at one place, show the one of the overlay with
+	 the highest priority.  */
+      if (NILP (last) || glyph != last_glyph)
+	{
+	  if (glyph)
+	    base_face_id = glyph->face_id;
+	}
+      else if (overlay_hides_range_p (last, node->begin, node->end,
+				      Foverlay_get (node->data, Qpriority)))
+	continue;
+      last = node->data;
+      last_glyph = glyph;
+
+      bool own_face = CONSP (value) || (SYMBOLP (value) && !EQ (value, Qt));
+      int face_id = -1;
+      if (own_face && FRAME_WINDOW_P (it->f))
+	face_id = merge_faces (w, value, 0, DEFAULT_FACE_ID);
 
       if (glyph)
 	{
 	  glyph->secondary_cursor_p = true;
+	  glyph->secondary_cursor_face_id = face_id;
 	  if (!FRAME_WINDOW_P (it->f))
-	    do
-	      glyph->face_id = merge_faces (w, Qsecondary_cursor, 0,
-					    glyph->face_id);
-	    while (++glyph < row->glyphs[TEXT_AREA] + row->used[TEXT_AREA]
-		   && glyph->padding_p);
+	    {
+	      int id = base_face_id;
+	      if (own_face)
+		id = merge_faces (w, value, 0, id);
+	      /* The cursor must differ from the text, also on a terminal
+		 without colors.  */
+	      unsigned long bg = FACE_FROM_ID (it->f, id)->background;
+	      if (FRAME_TTY (it->f)->TN_max_colors <= 0
+		  || !face_tty_specified_color (bg)
+		  || bg == FACE_FROM_ID (it->f, base_face_id)->background)
+		id = merge_faces (w, Qsecondary_cursor, 0, id);
+	      do
+		glyph->face_id = id;
+	      while (++glyph < row->glyphs[TEXT_AREA] + row->used[TEXT_AREA]
+		     && glyph->padding_p);
+	    }
 	}
-      else if (row->exact_window_width_line_p)
-	row->secondary_cursor_in_fringe_p = true;
       else
-	continue;
+	{
+	  row->secondary_cursor_in_fringe_p = true;
+	  row->secondary_cursor_face_id = face_id;
+	}
       row->secondary_cursor_p = true;
     }
 
@@ -35864,7 +35904,11 @@ set_frame_cursor_types (struct frame *f, Lisp_Object arg)
    are reading input from this window.  For the selected window, we
    want the cursor type given by the frame parameter or buffer local
    setting of cursor-type.  If explicitly marked off, draw no cursor.
-   In all other cases, we want a hollow box cursor.  */
+   In all other cases, we want a hollow box cursor.
+
+   If ACTIVE_CURSOR is NULL, return the type for steady secondary cursors:
+   the one that the cursor of W has if W is selected and the cursor is not
+   blinked off.  */
 
 static enum text_cursor_kinds
 get_window_cursor_type (struct window *w, struct glyph *glyph, int *width,
@@ -35875,11 +35919,14 @@ get_window_cursor_type (struct window *w, struct glyph *glyph, int *width,
   int cursor_type = DEFAULT_CURSOR;
   Lisp_Object alt_cursor;
   bool non_selected = false;
+  bool steady = !active_cursor;
 
-  *active_cursor = true;
+  if (!steady)
+    *active_cursor = true;
 
   /* Echo area */
-  if (cursor_in_echo_area
+  if (!steady
+      && cursor_in_echo_area
       && FRAME_HAS_MINIBUF_P (f)
       && EQ (FRAME_MINIBUF_WINDOW (f), echo_area_window))
     {
@@ -35901,8 +35948,9 @@ get_window_cursor_type (struct window *w, struct glyph *glyph, int *width,
     }
 
   /* Detect a nonselected window or nonselected frame.  */
-  else if (w != XWINDOW (f->selected_window)
-	   || f != FRAME_DISPLAY_INFO (f)->highlight_frame)
+  else if (!steady
+	   && (w != XWINDOW (f->selected_window)
+	       || f != FRAME_DISPLAY_INFO (f)->highlight_frame))
     {
       *active_cursor = false;
 
@@ -35948,7 +35996,7 @@ get_window_cursor_type (struct window *w, struct glyph *glyph, int *width,
     }
 
   /* Use normal cursor if not blinked off.  */
-  if (!w->cursor_off_p)
+  if (steady || !w->cursor_off_p)
     {
       if (glyph != NULL && glyph->type == XWIDGET_GLYPH)
 	return NO_CURSOR;
@@ -36449,18 +36497,35 @@ display_and_set_cursor (struct window *w, bool on,
 
 
 /* Make the cursor color of W's frame the one of W's secondary cursors if
-   ON, or else restore it.  */
+   ON, or else restore it.  FACE_ID is the `secondary_cursor_face_id' of the
+   cursor to draw.  While ON, `secondary_cursor_color' of W is its
+   color.  */
 
 void
-use_secondary_cursor_color (struct window *w, bool on)
+use_secondary_cursor_color (struct window *w, int face_id, bool on)
 {
+  static unsigned long window_color;
   struct frame *f = XFRAME (w->frame);
 
-  if (w->secondary_cursor_color == FACE_TTY_DEFAULT_COLOR)
+  if (on)
+    {
+      struct face *face = (face_id < 0 ? NULL
+			   : FACE_FROM_ID_OR_NULL (f, face_id));
+      window_color = w->secondary_cursor_color;
+      /* A face without a background has the one of the default face.  */
+      if (face && (face->background
+		   != FACE_FROM_ID (f, DEFAULT_FACE_ID)->background))
+	w->secondary_cursor_color = face->background;
+    }
+
+  unsigned long color = w->secondary_cursor_color;
+  if (!on)
+    w->secondary_cursor_color = window_color;
+  if (color == FACE_TTY_DEFAULT_COLOR)
     return;
 
 #ifdef HAVE_NS
-  ns_use_cursor_color (f, w->secondary_cursor_color, on);
+  ns_use_cursor_color (f, color, on);
 #else
   static unsigned long saved_color;
 # ifdef HAVE_PGTK
@@ -36473,7 +36538,7 @@ use_secondary_cursor_color (struct window *w, bool on)
   if (on)
     {
       saved_color = CURSOR_PIXEL;
-      CURSOR_PIXEL = w->secondary_cursor_color;
+      CURSOR_PIXEL = color;
     }
   else
     CURSOR_PIXEL = saved_color;
@@ -36482,11 +36547,12 @@ use_secondary_cursor_color (struct window *w, bool on)
 }
 
 /* Draw the secondary cursors in the rows from FIRST to LAST of W's current
-   matrix, or erase those in the text if not ON.  */
+   matrix.  If not ON, erase those in the text instead: the steady ones if
+   STEADY, or else the others.  */
 
 static void
 draw_secondary_cursors_in_rows (struct window *w, struct glyph_row *first,
-				struct glyph_row *last, bool on)
+				struct glyph_row *last, bool on, bool steady)
 {
   struct cursor_pos phys_cursor = w->phys_cursor;
   enum text_cursor_kinds phys_cursor_type = w->phys_cursor_type;
@@ -36512,14 +36578,9 @@ draw_secondary_cursors_in_rows (struct window *w, struct glyph_row *first,
 	  && !row->cursor_in_fringe_p)
 	draw_fringe_bitmap (w, row, row->reversed_p);
 
-      if (w->secondary_cursor_type == NO_CURSOR)
-	continue;
-
       /* This is about the main cursor.  */
       bool cursor_in_fringe_p = row->cursor_in_fringe_p;
       row->cursor_in_fringe_p = false;
-      if (on)
-	use_secondary_cursor_color (w, true);
 
       int x = row->x, vpos = MATRIX_ROW_VPOS (row, w->current_matrix);
       for (int hpos = 0; hpos < row->used[TEXT_AREA]; hpos++)
@@ -36530,17 +36591,28 @@ draw_secondary_cursors_in_rows (struct window *w, struct glyph_row *first,
 	  x += glyph->pixel_width;
 	  if (!glyph->secondary_cursor_p || glyph->type == XWIDGET_GLYPH
 	      /* The main cursor is drawn on top.  */
-	      || (on && phys_cursor_on_p
+	      || (on && phys_cursor_on_p && phys_cursor_type != NO_CURSOR
 		  && phys_cursor.vpos == vpos && phys_cursor.hpos == hpos))
 	    continue;
 
-	  enum text_cursor_kinds type = w->secondary_cursor_type;
-	  int width = w->secondary_cursor_width;
+	  int face_id = glyph->secondary_cursor_face_id;
+	  bool steady_p = face_id >= 0;
+	  if (!on && steady_p != steady)
+	    continue;
+
+	  enum text_cursor_kinds type = (steady_p ? w->steady_cursor_type
+					 : w->secondary_cursor_type);
+	  int width = (steady_p ? w->steady_cursor_width
+		       : w->secondary_cursor_width);
 	  bool active;
+	  if (type == NO_CURSOR)
+	    continue;
+
 	  /* An image can have another type of cursor.  Erasing a hollow
 	     one clears the whole cell.  */
 	  if (glyph->type == IMAGE_GLYPH)
-	    type = (on ? get_window_cursor_type (w, glyph, &width, &active)
+	    type = (on ? get_window_cursor_type (w, glyph, &width,
+						 steady_p ? NULL : &active)
 		    : HOLLOW_BOX_CURSOR);
 	  w->phys_cursor.x = glyph_x;
 	  w->phys_cursor.y = row->y;
@@ -36551,13 +36623,15 @@ draw_secondary_cursors_in_rows (struct window *w, struct glyph_row *first,
 	  w->phys_cursor_height = row->height;
 	  w->phys_cursor_on_p = true;
 	  if (on)
-	    FRAME_RIF (XFRAME (w->frame))->draw_window_cursor
-	      (w, row, glyph_x, row->y, type, width, true, false);
+	    {
+	      use_secondary_cursor_color (w, face_id, true);
+	      FRAME_RIF (XFRAME (w->frame))->draw_window_cursor
+		(w, row, glyph_x, row->y, type, width, true, false);
+	      use_secondary_cursor_color (w, face_id, false);
+	    }
 	  else
 	    erase_phys_cursor (w);
 	}
-      if (on)
-	use_secondary_cursor_color (w, false);
       row->cursor_in_fringe_p = cursor_in_fringe_p;
     }
 
@@ -36574,16 +36648,16 @@ draw_secondary_cursors_in_rows (struct window *w, struct glyph_row *first,
 /* Do that for all rows of W.  */
 
 static void
-draw_secondary_cursors (struct window *w, bool on)
+draw_secondary_cursors (struct window *w, bool on, bool steady)
 {
   if (secondary_cursors_used && w->current_matrix && !w->pseudo_window_p)
     draw_secondary_cursors_in_rows
       (w, MATRIX_FIRST_TEXT_ROW (w->current_matrix),
-       MATRIX_BOTTOM_TEXT_ROW (w->current_matrix, w) - 1, on);
+       MATRIX_BOTTOM_TEXT_ROW (w->current_matrix, w) - 1, on, steady);
 }
 
 /* Display the cursor of W at HPOS, VPOS, X and Y, and the secondary
-   cursors, which look like it, at the glyphs that are marked.  */
+   cursors at the glyphs that are marked.  */
 
 void
 display_window_cursors (struct window *w, int hpos, int vpos, int x, int y)
@@ -36600,15 +36674,32 @@ display_window_cursors (struct window *w, int hpos, int vpos, int x, int y)
 	= get_window_cursor_type (w, NULL, &width, &active);
       if (type != w->secondary_cursor_type
 	  || width != w->secondary_cursor_width)
-	draw_secondary_cursors (w, false);
+	draw_secondary_cursors (w, false, false);
       w->secondary_cursor_type = type;
       w->secondary_cursor_width = width;
+
+      width = 0;
+      type = get_window_cursor_type (w, NULL, &width, NULL);
+      if (type != w->steady_cursor_type || width != w->steady_cursor_width)
+	draw_secondary_cursors (w, false, true);
+      w->steady_cursor_type = type;
+      w->steady_cursor_width = width;
+
+      /* The main cursor can have another type than a steady one, so it
+	 does not always cover it.  */
+      if (0 <= vpos && vpos < w->current_matrix->nrows)
+	{
+	  struct glyph_row *row = MATRIX_ROW (w->current_matrix, vpos);
+	  if (row->enabled_p && 0 <= hpos && hpos < row->used[TEXT_AREA]
+	      && row->glyphs[TEXT_AREA][hpos].secondary_cursor_p)
+	    draw_secondary_cursors_in_rows (w, row, row, false, true);
+	}
     }
 
   display_and_set_cursor (w, true, hpos, vpos, x, y);
 
   if (secondary)
-    draw_secondary_cursors (w, true);
+    draw_secondary_cursors (w, true, false);
 }
 
 
@@ -36861,7 +36952,7 @@ show_mouse_face (Mouse_HLInfo *hlinfo, enum draw_glyphs_face draw,
 #ifdef HAVE_WINDOW_SYSTEM
       if (secondary_cursors_used && FRAME_WINDOW_P (f)
 	  && !w->pseudo_window_p)
-	draw_secondary_cursors_in_rows (w, first, last, true);
+	draw_secondary_cursors_in_rows (w, first, last, true, false);
 #endif
     }
 
@@ -39403,7 +39494,7 @@ expose_window (struct window *w, const Emacs_Rectangle *fr)
 	      || (phys_cursor_on_p && !w->phys_cursor_on_p))
 	    update_window_cursor (w, true);
 	  else
-	    draw_secondary_cursors (w, true);
+	    draw_secondary_cursors (w, true, false);
 	}
     }
 
