@@ -506,6 +506,24 @@ functions were run.  */)
 
 EMACS_INT window_select_count;
 
+/* The window that was last selected by other means than for a moment, as
+   'with-selected-window' does.  */
+static Lisp_Object lasting_selected_window;
+
+/* True if redisplay has drawn a mode line while a window was selected for
+   a moment.  */
+static bool momentary_mode_line;
+
+/* Note that redisplay draws the mode line of a window while SELECTED is
+   the selected window.  */
+
+void
+note_selected_mode_line (Lisp_Object selected)
+{
+  if (!EQ (selected, lasting_selected_window))
+    momentary_mode_line = true;
+}
+
 /* If select_window is called with inhibit_point_swap true it will
    not store point of the old selected window's buffer back into that
    window's pointm slot.  This is needed by Fset_window_configuration to
@@ -536,17 +554,27 @@ select_window (Lisp_Object window, Lisp_Object norecord,
   /* Make the selected window's buffer current.  */
   Fset_buffer (w->contents);
 
+  bool lasting = NILP (norecord) || EQ (norecord, Qmark_for_redisplay);
+  if (lasting)
+    lasting_selected_window = window;
+
   if (EQ (window, selected_window) && !inhibit_point_swap)
     /* `switch-to-buffer' uses (select-window (selected-window)) as a "clever"
        way to call record_buffer from Elisp, so it's important that we call
        record_buffer before returning here.  */
     goto record_and_return;
 
-  if (NILP (norecord) || EQ (norecord, Qmark_for_redisplay))
+  if (lasting || momentary_mode_line)
     { /* Mark the window for redisplay since the selected-window has
 	 a different mode-line.  */
+      momentary_mode_line = false;
       wset_redisplay (XWINDOW (selected_window));
       wset_redisplay (w);
+      if (WINDOW_LIVE_P (lasting_selected_window))
+	wset_redisplay (XWINDOW (lasting_selected_window));
+      /* Its mode line depends on whether the minibuffer is selected.  */
+      if (minibuf_level > 0 && WINDOW_LIVE_P (minibuf_selected_window))
+	wset_redisplay (XWINDOW (minibuf_selected_window));
     }
   else
     redisplay_other_windows ();
@@ -9203,6 +9231,7 @@ init_window_once (void)
 
   selected_window = Qnil;
   staticpro (&selected_window);
+  staticpro (&lasting_selected_window);
 
   Vwindow_list = Qnil;
   staticpro (&Vwindow_list);
@@ -9228,6 +9257,7 @@ static void init_window_once_for_pdumper (void)
 
   PDUMPER_RESET_LV (minibuf_window, Qnil);
   PDUMPER_RESET_LV (selected_window, Qnil);
+  PDUMPER_RESET_LV (lasting_selected_window, Qnil);
   PDUMPER_RESET_LV (Vwindow_list, Qnil);
   PDUMPER_RESET_LV (minibuf_selected_window, Qnil);
   PDUMPER_RESET_LV (last_mouse_window, Qnil);
