@@ -1562,6 +1562,8 @@ The return value of this function is the retrieval buffer."
              (setq url-http-connection-opened nil)
              (message "HTTP error: %s" error)))))
        (t
+        ;; The callback may delete PROC by killing the buffer.
+        (set-process-sentinel proc #'ignore)
 	(setf (car url-callback-arguments)
 	      (nconc (list
                       :error
