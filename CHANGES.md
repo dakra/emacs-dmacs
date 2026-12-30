@@ -1014,3 +1014,6 @@ branch `dmacs`.
   turn it off, and has the settings for those who come from a package such as
   `multiple-cursors` or `indent-bars`.  The instructions to install Emacs are
   in [INSTALL.md](INSTALL.md).
+- **Add a sidebar and a search to the online manuals**: the pages show the
+  chapters of the manual at the side, and `C-k`, on macOS `Cmd-k`, searches all
+  manuals.
