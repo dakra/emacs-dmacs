@@ -20093,7 +20093,9 @@ try_scrolling (Lisp_Object window, bool just_this_one_p,
   tried_start = CHARPOS (startp);
 
   /* Display the window.  Give up if new fonts are loaded, or if point
-     doesn't appear.  */
+     doesn't appear.  The desired matrix still has rows if redisplay has
+     started over.  */
+  clear_glyph_matrix (w->desired_matrix);
   if (!try_window (window, startp, 0))
     rc = SCROLLING_NEED_LARGER_MATRICES;
   else if (w->cursor.vpos < 0)
@@ -21727,7 +21729,9 @@ redisplay_window (Lisp_Object window, bool just_this_one_p)
      state of our iterator, so we could continue using it after that.  */
   itdata = bidi_shelve_cache ();
 
-  /* Redisplay the window.  */
+  /* Redisplay the window.  The desired matrix still has rows if redisplay
+     has started over.  */
+  clear_glyph_matrix (w->desired_matrix);
   use_desired_matrix = false;
   if (!current_matrix_up_to_date_p
       || windows_or_buffers_changed
