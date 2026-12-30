@@ -528,6 +528,16 @@ See Bug#30460."
 
 ;; End of tests requiring DNS
 
+(ert-deftest process-tests-nowait-datagram ()
+  "Check that a datagram process is open at once, also with :nowait."
+  (skip-unless (featurep 'make-network-process '(:type datagram)))
+  (let ((proc (make-network-process
+               :name "test" :type 'datagram :host "127.0.0.1" :service 9
+               :nowait t)))
+    (unwind-protect
+        (should (eq (process-status proc) 'open))
+      (delete-process proc))))
+
 (ert-deftest process-tests-check-bug-74907 ()
   "Check that the result of `network-interface-list' is well-formed.
 (Bug#74907)"
