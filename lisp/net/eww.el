@@ -712,6 +712,11 @@ The renaming scheme is performed in accordance with
     (let ((redirect (plist-get status :redirect)))
       (when redirect
         (setq url redirect)))
+    (pcase (plist-get status :error)
+      (`(error connection-failed ,why . ,_)
+       (message "Loading %s %s" url
+                (truncate-string-to-width (string-trim-right why)
+                                          100 nil nil t))))
     (when (buffer-live-p buffer)
       (with-current-buffer buffer
         ;; Save the https peer status.

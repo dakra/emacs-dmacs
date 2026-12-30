@@ -528,6 +528,28 @@ See Bug#30460."
 
 ;; End of tests requiring DNS
 
+(ert-deftest process-tests-nowait-failure ()
+  "Check that the sentinel is called when a :nowait connection fails early.
+(Bug#78920)"
+  (skip-unless (eq system-type 'gnu/linux))
+  ;; The lookup fails for the first name, and `connect' at once for the
+  ;; second.
+  (dolist (host '("emacs.invalid" "255.255.255.255"))
+    (let* ((events nil)
+           (proc (make-network-process
+                  :name "test" :host host :service 80 :nowait t
+                  :sentinel (lambda (_proc event) (push event events)))))
+      (unwind-protect
+          (progn
+            (should (eq (process-status proc) 'connect))
+            (with-timeout (60 (ert-fail "Test timed out"))
+              (while (not events)
+                (accept-process-output nil 0.1)))
+            (should (eq (process-status proc) 'failed))
+            (should (length= events 1))
+            (should (string-prefix-p "failed" (car events))))
+        (delete-process proc)))))
+
 (ert-deftest process-tests-nowait-datagram ()
   "Check that a datagram process is open at once, also with :nowait."
   (skip-unless (featurep 'make-network-process '(:type datagram)))
