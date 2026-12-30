@@ -3396,6 +3396,18 @@ user dismisses the notification.
 @end table
 
 Emacs calls at most one of these functions for a notification.
+
+This example asks a question and shows the answer in the echo area:
+
+@lisp
+(ns-notifications-notify
+ :title "Build finished"
+ :body "Install it?"
+ :actions '("install" "Install" "later" "Later")
+ :reply "Answer..."
+ :on-action (lambda (_id key) (message "Action: %s" key))
+ :on-reply (lambda (_id text) (message "Reply: %s" text)))
+@end lisp
 @end defun
 
 @defun ns-notifications-show-buffer &optional buffer

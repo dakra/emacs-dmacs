@@ -66,6 +66,7 @@
   "GPU display backend for GNU Emacs."
   :group 'display
   :prefix "gpu-"
+  :link '(custom-manual "(gpu) Top")
   :link '(url-link "https://github.com/tanrax/emacs-gpu"))
 
 ;; ---------------------------------------------------------------------------

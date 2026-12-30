@@ -4744,7 +4744,8 @@ which ended the macro prematurely).
 @cindex cursors, multiple
 
   The library @file{multi-cursor.el} lets the user edit at several
-places of a buffer at once.  Point is the main cursor.  While there are
+places of a buffer at once (@pxref{Multiple Cursors,,, emacs, The GNU Emacs
+Manual}).  Point is the main cursor.  While there are
 others, @code{multi-cursor-mode} is on in the buffer, and
 @code{command-execute} runs most commands at all of them: first at the
 main cursor, then at the others.  Afterwards, cursors that have met are

@@ -166,6 +166,7 @@ Important Text-Changing Commands
 * Registers::           Saving a text string or a location in the buffer.
 * Display::             Controlling what text is displayed.
 * Search::              Finding or replacing occurrences of a string.
+* Multiple Cursors::    Editing at several places at once.
 * Fixit::               Commands especially useful for fixing typos.
 * Keyboard Macros::     Recording a sequence of keystrokes to be replayed.
 
@@ -296,6 +297,7 @@ Completion
 * Completion Exit::     Completion and minibuffer text submission.
 * Completion Styles::   How completion matches are chosen.
 * Completion Options::  Options for completion.
+* Completion Popup::    Completing in a popup over the text.
 
 Help
 
@@ -430,6 +432,13 @@ Replacement Commands
 * Query Replace::          How to use querying.
 * Replacement Prompt::     Previewing the replacement, and changing
                              how to search and replace.
+
+Editing with Multiple Cursors
+
+* Adding Cursors::      At matches, on lines, or with the mouse.
+* Using Cursors::       Keys and commands while there are several.
+* Cursor Commands::     Which commands run at all cursors.
+* Cursors Package::     For users of the package @file{multiple-cursors}.
 
 Commands for Fixing Typos
 
@@ -608,6 +617,7 @@ Indentation
 * Tab Stops::             Stop points for indentation in Text modes.
 * Just Spaces::           Using only space characters for indentation.
 * Indent Convenience::    Optional indentation features.
+* Indent Guides::         Vertical lines that show the indentation.
 * Code Alignment::        Making common parts of lines start at the same column.
 
 Commands for Human Languages
@@ -1648,6 +1658,7 @@ Lisp programming.
 @include regs.texi
 @include display.texi
 @include search.texi
+@include cursors.texi
 @include fixit.texi
 @include kmacro.texi
 @c Includes arevert-xtra.

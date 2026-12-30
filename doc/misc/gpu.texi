@@ -1,0 +1,940 @@
+\input texinfo  @c -*- mode: texinfo; coding: utf-8 -*-
+@c %**start of header
+@setfilename ../../info/gpu.info
+@settitle The GPU Display Backend of Emacs
+@documentlanguage en
+@include docstyle.texi
+@include emacsver.texi
+@syncodeindex vr fn
+@c %**end of header
+
+@macro clip{file, alt}
+@html
+<p><img src="https://gist.githubusercontent.com/dakra/d27f0b0756f7968c8d5211d2f8acc844/raw/\file\" width="480" alt="\alt\"></p>
+@end html
+@end macro
+
+@copying
+This manual is for the GPU display backend of emacs-dmacs, a fork of GNU
+Emacs, version @value{EMACSVER}.
+
+Copyright @copyright{} 2026 Free Software Foundation, Inc.
+
+@quotation
+Permission is granted to copy, distribute and/or modify this document
+under the terms of the GNU Free Documentation License, Version 1.3 or
+any later version published by the Free Software Foundation; with no
+Invariant Sections, no Front-Cover Texts, and no Back-Cover Texts.  A
+copy of the license is included in the section entitled ``GNU Free
+Documentation License''.
+@end quotation
+@end copying
+
+@dircategory Emacs misc features
+@direntry
+* GPU: (gpu).                   Cursor effects, transparency and videos.
+@end direntry
+
+@titlepage
+@title The GPU Display Backend of Emacs
+@page
+@vskip 0pt plus 1filll
+@insertcopying
+@end titlepage
+
+@contents
+
+@ifnottex
+@node Top
+@top The GPU Display Backend of Emacs
+
+@insertcopying
+@end ifnottex
+
+@menu
+* Overview::                    What the backend does, and where it runs.
+* Cursor::                      How the cursor looks and moves.
+* Windows and Popups::          Borders, dimming, flashes and fades.
+* Backgrounds::                 Translucent backgrounds, and images.
+* Box Drawing::                 Lines that join without gaps.
+* Videos::                      Playing videos in a buffer.
+* Troubleshooting::             The renderer in use, and its speed.
+* Lisp Interface::              Functions for packages.
+
+Appendices
+* GNU Free Documentation License::  The license for this documentation.
+
+Indices
+* Key Index::
+* Command and Variable Index::
+* Concept Index::
+
+@detailmenu
+ --- The Detailed Node Listing ---
+
+Cursor
+
+* Cursor Styles::               Block, smooth, smear and others.
+* Cursor Shaders::              Effects from a file.
+* Blinking and Typing::         Fading, and effects while you type.
+
+Backgrounds
+
+* Translucency::                Seeing through the background.
+* Background Image::            A picture behind the text.
+
+Videos
+
+* Video Files::                 Playing a file in a buffer of its own.
+* Videos in Text::              Playing a video between other text.
+
+Lisp Interface
+
+* Backend Functions::           Which frames use the backend.
+* Video Functions::             Controlling the video of a frame.
+* Canvas Sources::              Pictures from another thread.
+* Latency Functions::           Measuring how long drawing takes.
+@end detailmenu
+@end menu
+
+@node Overview
+@chapter Overview
+@cindex Metal
+@cindex OpenGL
+@cindex renderer
+
+  The GPU display backend draws the frames of Emacs with the graphics
+processor: with Metal on macOS, and with OpenGL ES 3 in a GTK 3 or PGTK
+build on GNU/Linux.  The text looks as it does with the @dfn{stock renderer},
+the drawing code of GNU Emacs.  Over the text, the backend shows videos and
+effects, such as a cursor that slides to its new place.  They keep running
+while Emacs is busy.
+
+  The backend is a part of emacs-dmacs.  GNU Emacs does not have it.  An LLM
+wrote most of its code.
+
+  Emacs uses the backend from the start, for all graphical frames
+(@pxref{Troubleshooting}, for how to check that).  Effects that are on by
+default are the sliding cursor, the fade of a blinking cursor, the border
+around the selected window, its flash, the cross-fade between buffers and
+the fade of popups.
+
+  To change them, type @kbd{M-x customize-group @key{RET} gpu @key{RET}}, or
+use @code{setopt} in your init file:
+
+@lisp
+(with-eval-after-load 'gpu
+  (setopt gpu-cursor-animation 'smear     ; 'block for no effect
+          gpu-window-border-width nil     ; no border
+          gpu-inactive-window-dim 0.15    ; dim the other windows
+          gpu-window-flash nil            ; no flash
+          gpu-buffer-transitions nil      ; no cross-fade
+          gpu-child-frame-fade-in nil))   ; popups appear at once
+@end lisp
+
+@noindent
+@code{setq} does not apply a change to the running Emacs.
+
+  In this manual, durations are in seconds, and opacities are numbers from
+0.0, invisible, to 1.0, opaque.
+
+@vindex EMACS_GPU_DISABLE@r{, environment variable}
+@cindex disabling the backend
+  To start Emacs with the stock renderer, set the environment variable
+@env{EMACS_GPU_DISABLE} to @samp{1}, or put this in your init file:
+
+@lisp
+(setenv "EMACS_GPU_DISABLE" "1")
+@end lisp
+
+@node Cursor
+@chapter Cursor
+
+@menu
+* Cursor Styles::               Block, smooth, smear and others.
+* Cursor Shaders::              Effects from a file.
+* Blinking and Typing::         Fading, and effects while you type.
+@end menu
+
+@node Cursor Styles
+@section Cursor Styles
+@cindex cursor effects
+@cindex cursor animation
+
+@vindex gpu-cursor-animation
+@findex gpu-set-cursor
+  The user option @code{gpu-cursor-animation} says how the cursor looks and
+moves.  To try a style, type @kbd{M-x gpu-set-cursor}, which uses it for this
+session.
+@ifnothtml
+@url{https://dakra.github.io/emacs-dmacs/gpu/Cursor-Styles.html} shows the
+styles in motion.
+@end ifnothtml
+
+@table @code
+@item smooth
+The cursor slides when it moves within its line, or to the line above or
+below, in the same window.  It moves to any other place at once.
+This is the default.
+@clip{2296d57a5fabc46d76740bb572ca74c494c380f4/cursor-smooth.webp, The smooth cursor}
+
+@item spring
+The cursor glides to every new place.
+@clip{eaf691fee6348bf300688234d0de9c68fb396498/cursor-spring.webp, The spring cursor}
+
+@item smear
+@vindex gpu-cursor-smear-duration
+The cursor stretches from the old place to the new one, and covers the text
+on the way.  @code{gpu-cursor-smear-duration} is the time that it takes,
+0.12 by default.  Moves of less than 100 pixels take less, down to half of
+it.  The option can be at most 2; with 0, there is no smear.
+@clip{31989849b6ced116096626a3faba76435ea96cfe/cursor-smear.webp, The smear cursor}
+
+@item torpedo
+@vindex gpu-trail-length
+The cursor leaves a trail of its last places.  @code{gpu-trail-length} is
+their number, from 1 to 40 and by default 20.  A change of this option takes
+effect after @kbd{M-x gpu-enable}.
+@clip{f86699d324685fd68a1bbc62fdd319111a04f67d/cursor-torpedo.webp, The torpedo cursor}
+
+@item sonicboom
+A ring expands where the cursor lands, after a move of more than one character
+or line.
+@clip{1630e3606cf690cf417ba2d0e43040b0591c4dbe/cursor-sonicboom.webp, The sonicboom cursor}
+
+@item ripple
+Three rings expand where the cursor lands after such a move.
+@clip{5c2342aa7335b724928c36aacece8d36e80396b8/cursor-ripple.webp, The ripple cursor}
+
+@item pixiedust
+Particles burst from the place where the cursor lands after such a move.
+@clip{01262ca3c5d19659a39f31249585d928fb53efc3/cursor-pixiedust.webp, The pixiedust cursor}
+
+@item shader
+A shader draws the effect.  @xref{Cursor Shaders}.
+@clip{ace450c5eb03ba79cfc2ce6bdebca33080764142/cursor-shader.webp, The shader cursor}
+
+@item block
+The cursor has the shape of @code{cursor-type} and no effect
+(@pxref{Cursor Display,,, emacs, The GNU Emacs Manual}).
+
+@item hollow
+The cursor is an outlined box, without an effect.
+
+@item beam
+The cursor is a thin vertical bar at the left edge of the character, without
+an effect.
+@end table
+
+  If there are several cursors, the effects follow only the main one
+(@pxref{Multiple Cursors,,, emacs, The GNU Emacs Manual}).
+
+@vindex gpu-animations-enabled
+@findex gpu-toggle-animations
+  @kbd{M-x gpu-toggle-animations} turns all of these styles off and on again.
+While they are off, the cursor looks like that of the stock renderer.  To
+turn them off for good, set @code{gpu-animations-enabled} to @code{nil}.
+
+@node Cursor Shaders
+@section Cursor Shaders
+@cindex shader
+@cindex Ghostty
+
+@vindex gpu-cursor-shader
+@findex gpu-set-cursor-shader
+  With the style @code{shader}, a @dfn{shader}, which is a program for the
+graphics processor, draws the effect of a cursor move.  The user option
+@code{gpu-cursor-shader} is the name of its file.  @kbd{M-x
+gpu-set-cursor-shader} reads a file name and uses that shader for this
+session.  In the init file:
+
+@lisp
+(with-eval-after-load 'gpu
+  (setopt gpu-cursor-shader "~/shaders/cursor_blaze.glsl"
+          gpu-cursor-animation 'shader))
+@end lisp
+
+  The files have the format of the option @code{custom-shader} of the
+terminal Ghostty: GLSL with a function @code{mainImage}, as on
+@url{https://www.shadertoy.com}.  These collections have cursor effects:
+
+@itemize
+@item
+@url{https://github.com/KroneCorylus/ghostty-shader-playground}
+@item
+@url{https://github.com/sahaj-b/ghostty-cursor-shaders}
+@end itemize
+
+@cindex glslang
+@cindex spirv-cross
+  Loading a shader needs the programs @command{glslang} and
+@command{spirv-cross}, which Homebrew and Arch Linux have as packages with
+these names.  If a shader cannot be loaded, Emacs shows the reason.
+
+@vindex gpu-cursor-shader-duration
+@vindex gpu-cursor-shader-margin
+  The shader runs for @code{gpu-cursor-shader-duration} after each move of
+the cursor, by default for 0.5 seconds and at most for 60.  If the effect is
+cut off, set the option to the duration of the effect, which is often a
+constant in the shader file.  The shader changes only the part of the frame
+around the old and the new place of the cursor:
+@code{gpu-cursor-shader-margin} is the number of pixels on each side, by
+default 150.  The value @code{nil} stands for the whole frame, which effects
+such as a shaking screen need.
+
+  A shader runs only after a move of the cursor.  Shaders that are meant to
+change the whole screen all the time, such as those for the look of an old
+monitor, are therefore not useful here.
+
+  To write a shader, use the variables that Ghostty documents, except for
+@code{iPalette}, @code{iSelectionBackgroundColor} and
+@code{iSelectionForegroundColor}.  The y coordinate grows downwards.
+
+@node Blinking and Typing
+@section Blinking and Typing
+@cindex blinking cursor, fade
+@cindex typing, cursor effects
+
+@vindex gpu-cursor-blink-fade
+  When the cursor blinks (@pxref{Cursor Display,,, emacs, The GNU Emacs
+Manual}), it appears and disappears gradually.
+@code{gpu-cursor-blink-fade} is the time that this takes, by default 0.2
+seconds.  With @code{nil}, there is no fade, and there is also none while
+@code{gpu-animations-enabled} is @code{nil}.
+
+@vindex gpu-cursor-effects-while-typing
+@vindex gpu-cursor-typing-commands
+@vindex gpu-typing-command @r{(symbol property)}
+  The cursor effects also play while you type.  Until an effect ends, new
+text can take one refresh of the display longer to appear.  To have no
+effects while you type, set @code{gpu-cursor-effects-while-typing} to
+@code{nil}; the @code{spring} cursor glides nevertheless.  The option
+@code{gpu-cursor-typing-commands} lists the commands that count as typing.
+A command also does if its symbol has a non-@code{nil}
+@code{gpu-typing-command} property:
+
+@lisp
+(put 'my-insert-date 'gpu-typing-command t)
+@end lisp
+
+@node Windows and Popups
+@chapter Windows and Popups
+@cindex selected window, marking
+@cindex focus
+
+  The border, the dimming and the flash show which window is selected.  They
+appear only in the frame that has the input focus.  While you use the
+minibuffer, they stay with the window that you came from.
+
+@table @asis
+@item Border
+@vindex gpu-window-border-width
+@vindex gpu-window-border-color
+A border surrounds the selected window.  @code{gpu-window-border-width} is
+its width in pixels, by default 2, or @code{nil} for no border.
+@code{gpu-window-border-color} is its color: the name of a color, or a face
+whose foreground is used, by default @code{window-divider}.
+
+@item Dimming
+@vindex gpu-inactive-window-dim
+@vindex gpu-inactive-window-dim-color
+If @code{gpu-inactive-window-dim} is a number, the other windows are dimmed.
+It is the opacity of a layer of color over them; 0.15 is a good value to
+begin with.  The default is @code{nil}, no dimming.  The layer has the
+background color of the frame, or the color in
+@code{gpu-inactive-window-dim-color}.
+
+@item Flash
+@vindex gpu-window-flash
+@vindex gpu-window-flash-opacity
+A window that becomes the selected one has a tint in the foreground color of
+the frame for a moment.  @code{gpu-window-flash} is the time until the tint is
+gone, by default 0.4 seconds and at most 2, or @code{nil} for no flash.  The
+tint begins with the opacity @code{gpu-window-flash-opacity}, by default 0.1.
+
+@item Cross-fade
+@vindex gpu-buffer-transitions
+@vindex gpu-buffer-transition-duration
+When a window shows another buffer, the old contents fade out over
+@code{gpu-buffer-transition-duration}, by default 0.15 seconds.  To turn
+this off, set @code{gpu-buffer-transitions} to @code{nil}.
+
+@item Popups
+@vindex gpu-child-frame-fade-in
+@cindex child frames, fade
+Child frames, such as the popups of completion packages, fade in over
+@code{gpu-child-frame-fade-in}, by default 0.1 seconds and at most 2, or
+@code{nil} for no fade.  On macOS, the fade runs only while Emacs is idle: a
+popup that is shown before a long computation appears after it.
+@end table
+
+@node Backgrounds
+@chapter Backgrounds
+
+@menu
+* Translucency::                Seeing through the background.
+* Background Image::            A picture behind the text.
+@end menu
+
+@node Translucency
+@section Translucency
+@cindex transparency
+@cindex blur
+@cindex opacity
+
+@vindex alpha-background@r{, a frame parameter}
+  The frame parameter @code{alpha-background} makes the background of a frame
+translucent, while the text stays opaque.  It is a number from 0.0 to 1.0, or
+an integer from 0 to 100.  On macOS, it has an effect only with the GPU
+backend.
+
+@vindex ns-background-blur@r{, a frame parameter}
+  On macOS, the parameter @code{ns-background-blur} also blurs what is behind
+the frame.  It is the radius of the blur.  For all frames:
+
+@lisp
+(add-to-list 'default-frame-alist '(alpha-background . 0.8))
+(add-to-list 'default-frame-alist '(ns-background-blur . 20))
+@end lisp
+
+@noindent
+To try values in the selected frame, type @kbd{M-:} and an expression like
+@code{(set-frame-parameter nil 'alpha-background 0.8)}.
+
+@clip{959661983a2973edbca7866b6a00e741f21f98c4/mac.webp, A translucent and blurred background and a video in a buffer}
+
+@vindex ns-alpha-elements@r{, a frame parameter}
+  The parameter @code{ns-alpha-elements}, also only on macOS, says which
+backgrounds are translucent.  It is one of these symbols or a list of them;
+without it, all are:
+
+@table @code
+@item ns-alpha-default
+The background of the frame and of text in the default face.
+@item ns-alpha-glyphs
+The backgrounds of other faces, such as the region or the mode line.
+@item ns-alpha-fringe
+The fringes and the internal border.
+@item ns-alpha-all
+All of these.
+@end table
+
+@node Background Image
+@section Background Image
+@cindex background image
+@cindex wallpaper
+
+@vindex gpu-background-image
+@vindex gpu-background-image-opacity
+  The user option @code{gpu-background-image} is an image file to show behind
+the text of all frames, or @code{nil} for none.  The image fills the frame
+and does not scroll.  @code{gpu-background-image-opacity} says how strongly
+it covers the background color, a number above 0.0 and at most 1.0, by
+default 0.3.
+
+@lisp
+(with-eval-after-load 'gpu
+  (setopt gpu-background-image "~/pictures/earth.jpg"
+          gpu-background-image-opacity 0.5))
+@end lisp
+
+@clip{3e5222f338b01d375d3d436ffb6ca21f56b8c777/background-image.webp, Lisp code over a photo of the Earth}
+
+  The image shows through the default background and the fringes.  Other
+background colors, such as those of the mode line and the region, cover it,
+and so does a buffer whose default face has another background.  Child frames
+do not show it.
+
+  A frame with an image is opaque, whatever its @code{alpha-background} is.
+On X11, child frames do not fade in while there is an image, and an image
+needs a display that supports translucent windows.
+
+@node Box Drawing
+@chapter Box Drawing
+@cindex box-drawing characters
+@cindex block elements
+@cindex braille patterns
+@cindex powerline separators
+
+@vindex gpu-builtin-box-drawing
+  The backend draws box-drawing characters, block elements, braille patterns
+and the powerline separators itself, so that they fill their character cell.
+Tables, trees and progress bars then have no gaps between the lines, whatever
+the font and the value of @code{line-spacing}.  To see the characters of the
+font instead, set @code{gpu-builtin-box-drawing} to @code{nil}.
+
+@node Videos
+@chapter Videos
+@cindex videos
+@cindex libmpv
+
+  On macOS, the backend plays videos with the player of the system.  On
+GNU/Linux, it uses the library of the media player mpv, @file{libmpv.so.2},
+which some systems have in the package of mpv and others in one of its own,
+such as @samp{libmpv2}.  Emacs looks for it when you open the first video.
+
+  A frame plays one video at a time.
+
+@menu
+* Video Files::                 Playing a file in a buffer of its own.
+* Videos in Text::              Playing a video between other text.
+@end menu
+
+@node Video Files
+@section Video Files
+@cindex mode, GPU Video
+
+@findex gpu-video-mode
+  To play a video, visit its file, for example with @kbd{C-x C-f}.  Its buffer
+is in GPU Video mode.  The video fits the window, and starts over at its end.
+If a frame shows several video buffers, the one that you selected last plays.
+A video that stopped for another one starts from the beginning.  When no window
+shows the buffer, the video goes on; pause it or kill the buffer to stop it.
+
+  Below the video are a button to pause it, the times, and a progress bar on
+which you can click or drag the mouse.  These are the keys:
+
+@table @kbd
+@item @key{SPC}
+@itemx p
+@kindex SPC @r{(GPU Video mode)}
+@kindex p @r{(GPU Video mode)}
+@findex gpu-video-toggle-play
+Pause the video, or go on (@code{gpu-video-toggle-play}).
+
+@item @key{RIGHT}
+@itemx @key{LEFT}
+@kindex RIGHT @r{(GPU Video mode)}
+@kindex LEFT @r{(GPU Video mode)}
+@findex gpu-video-seek-forward
+@findex gpu-video-seek-backward
+@vindex gpu-video-seek-step
+Jump forward (@code{gpu-video-seek-forward}) or backward
+(@code{gpu-video-seek-backward}) by @code{gpu-video-seek-step} seconds, by
+default 5.
+
+@item @key{UP}
+@itemx @key{DOWN}
+@kindex UP @r{(GPU Video mode)}
+@kindex DOWN @r{(GPU Video mode)}
+@findex gpu-video-seek-long-forward
+@findex gpu-video-seek-long-backward
+@vindex gpu-video-seek-long-step
+Jump forward (@code{gpu-video-seek-long-forward}) or backward
+(@code{gpu-video-seek-long-backward}) by @code{gpu-video-seek-long-step}
+seconds, by default 60.
+
+@item S-@key{RIGHT}
+@itemx S-@key{LEFT}
+@kindex S-RIGHT @r{(GPU Video mode)}
+@kindex S-LEFT @r{(GPU Video mode)}
+@findex gpu-video-seek-short-forward
+@findex gpu-video-seek-short-backward
+Jump forward (@code{gpu-video-seek-short-forward}) or backward
+(@code{gpu-video-seek-short-backward}) by one second.
+
+@item <
+@itemx M-<
+@itemx @key{HOME}
+@kindex < @r{(GPU Video mode)}
+@kindex M-< @r{(GPU Video mode)}
+@kindex HOME @r{(GPU Video mode)}
+@findex gpu-video-seek-start
+Go to the beginning (@code{gpu-video-seek-start}).
+
+@item .
+@itemx ,
+@kindex . @r{(GPU Video mode)}
+@kindex , @r{(GPU Video mode)}
+@findex gpu-video-step-forward
+@findex gpu-video-step-backward
+Pause, and show the next picture (@code{gpu-video-step-forward}) or the
+previous one (@code{gpu-video-step-backward}).
+
+@item ]
+@itemx [
+@kindex ] @r{(GPU Video mode)}
+@kindex [ @r{(GPU Video mode)}
+@findex gpu-video-faster
+@findex gpu-video-slower
+Multiply the speed by 1.1 (@code{gpu-video-faster}) or divide it by 1.1
+(@code{gpu-video-slower}).
+
+@item @}
+@itemx @{
+@kindex @} @r{(GPU Video mode)}
+@kindex @{ @r{(GPU Video mode)}
+@findex gpu-video-double-speed
+@findex gpu-video-halve-speed
+Double the speed (@code{gpu-video-double-speed}) or halve it
+(@code{gpu-video-halve-speed}).
+
+@item @key{DEL}
+@kindex DEL @r{(GPU Video mode)}
+@findex gpu-video-reset-speed
+Play at normal speed (@code{gpu-video-reset-speed}).
+
+@item 0
+@itemx 9
+@kindex 0 @r{(GPU Video mode)}
+@kindex 9 @r{(GPU Video mode)}
+@findex gpu-video-volume-up
+@findex gpu-video-volume-down
+Raise (@code{gpu-video-volume-up}) or lower the volume
+(@code{gpu-video-volume-down}).
+
+@item m
+@kindex m @r{(GPU Video mode)}
+@findex gpu-video-toggle-mute
+Turn the sound off or on (@code{gpu-video-toggle-mute}).
+
+@item f
+@kindex f @r{(GPU Video mode)}
+Toggle whether the frame is fullscreen (@code{toggle-frame-fullscreen}).
+@end table
+
+  A numeric argument of the commands that jump or step says how many times to
+do so: @kbd{C-u 3 @key{RIGHT}} jumps by 15 seconds.  Speed, volume and mute
+apply to all video buffers.
+
+@vindex gpu-video-controls-inside
+  If @code{gpu-video-controls-inside} is non-@code{nil}, the video can use the
+whole window.  The button, the times and the progress bar then cover its
+bottom, while it is paused and for a few seconds after a command or a movement
+of the mouse.
+
+@vindex gpu-video-file-extensions
+@findex gpu-video-register-auto-mode
+  The user option @code{gpu-video-file-extensions} lists the extensions of the
+files that open in this mode.  These are @samp{mp4}, @samp{mov}, @samp{m4v}
+and @samp{3gp}, and on GNU/Linux also @samp{mkv}, @samp{webm}, @samp{avi},
+@samp{ogv}, @samp{mpg}, @samp{mpeg}, @samp{wmv} and @samp{flv}.  The player of
+macOS does not support the latter.  After a change, call
+@code{gpu-video-register-auto-mode}:
+
+@lisp
+(with-eval-after-load 'gpu
+  (setopt gpu-video-file-extensions '("mp4" "mov"))
+  (gpu-video-register-auto-mode))
+@end lisp
+
+  To see the bytes of a video file, use @kbd{M-x find-file-literally}.
+
+@node Videos in Text
+@section Videos in Text
+
+@findex gpu-video-insert
+@findex gpu-video-stop
+  @kbd{M-x gpu-video-insert} reads the name of a video file, a width and a
+height in pixels, and plays the video in an area of that size at point.  The
+video scrolls with the text.  @kbd{M-x gpu-video-stop} stops and removes it;
+the empty area stays in the buffer.
+
+  There is one such video at a time.  It also stops when you select a window
+with a buffer in GPU Video mode in the same frame.
+
+@node Troubleshooting
+@chapter Troubleshooting
+
+@heading Which renderer is in use
+
+@findex gpu-status
+  If the backend draws the selected frame, @kbd{M-x gpu-status} shows the name
+of the graphics processor and the cursor style.  Otherwise it shows one of
+these messages:
+
+@table @asis
+@item @samp{GPU backend not compiled in}
+On GNU/Linux, the backend needs a build with PGTK, or with GTK 3 and cairo.
+If another library is missing, @command{configure} leaves the backend out and
+prints a warning.  With the option @option{--with-gpu}, it stops with an error
+in both cases.
+
+@item @samp{GPU backend not available on this system}
+@vindex EMACS_GPU_SOFTWARE@r{, environment variable}
+Emacs found no graphics processor that it can use.  On GNU/Linux, it also
+says this if the only OpenGL driver draws with the CPU@.  To use such a
+driver, set the environment variable @env{EMACS_GPU_SOFTWARE} to @samp{1}.
+
+@item @samp{GPU backend does not draw this frame}
+@findex gpu-enable
+The frame uses the stock renderer.  This is the case if
+@env{EMACS_GPU_DISABLE} is set, and on GNU/Linux after a reset of the graphics
+processor.  @kbd{M-x gpu-enable} makes the selected frame use the backend.
+@end table
+
+  Tooltips always use the stock renderer.
+
+@vindex gpu-enable-on-startup
+  To find out whether the backend causes a problem, start Emacs with
+@env{EMACS_GPU_DISABLE} set to @samp{1}.  The variable
+@code{gpu-enable-on-startup} cannot be used for this, because Emacs sets it
+to @code{t} after it has read the init file.
+
+@heading A video does not play
+
+  On GNU/Linux, a message about libmpv means that the library is missing, see
+@ref{Videos}.  Install it, and then type @kbd{M-x revert-buffer} in the buffer
+of the video.  If the file has a format that the player does not support, the
+reason is below the video.
+
+@heading How long drawing takes
+@cindex latency
+@cindex benchmark
+
+@findex gpu-latency-report
+  @kbd{M-x gpu-latency-report} starts to record when pictures reach the screen.
+Type the command again to see the numbers since the last report.  With a
+prefix argument, it also stops recording.  These are the lines:
+
+@table @samp
+@item Input to screen
+From a key press or scroll event until the screen shows what redisplay drew
+after it.
+@item Redisplay to screen
+From the end of that drawing until the screen shows it.
+@item Present to GPU done
+How long the graphics processor needed.  This is only known on macOS.
+@item GPU done to screen
+How long the picture then waited for the display.  This is also only known on
+macOS.
+@item Frame interval
+The time between pictures that follow each other closely, as during an effect.
+@item No time reported
+The number of pictures for which the system did not report when they reached
+the screen.  They count in @samp{Presents}, but not in the lines above.
+@item Presents
+How many pictures were shown for which reason.
+@end table
+
+@node Lisp Interface
+@chapter Lisp Interface
+
+  The functions in this chapter, except @code{gpu-enable}, exist only in an
+Emacs that was built with the backend.  Test this with @code{fboundp}:
+
+@lisp
+(when (and (fboundp 'gpu-frame-enabled-p)
+           (gpu-frame-enabled-p))
+  @dots{})
+@end lisp
+
+@noindent
+In all of them, @var{frame} defaults to the selected frame.
+
+@menu
+* Backend Functions::           Which frames use the backend.
+* Video Functions::             Controlling the video of a frame.
+* Canvas Sources::              Pictures from another thread.
+* Latency Functions::           Measuring how long drawing takes.
+@end menu
+
+@node Backend Functions
+@section Backend Functions
+
+@defun gpu-backend-p
+This function returns @code{t} if Emacs can use the backend on its display.
+@end defun
+
+@defun gpu-frame-enabled-p &optional frame
+This function returns @code{t} if the backend draws @var{frame}.
+@end defun
+
+@defun gpu-device-name
+This function returns the name of the graphics processor or its driver as a
+string, or @code{nil} if there is none.
+@end defun
+
+@deffn Command gpu-enable &optional frame
+This command makes @var{frame} use the backend.
+@end deffn
+
+@defun gpu-transition-start duration &optional frame
+This function lets what @var{frame} shows now fade out over @var{duration}
+seconds, while the next redisplay draws the new contents below it.  It returns
+@code{t} if the fade has begun.
+@end defun
+
+@defun gpu-transition-active-p &optional frame
+This function returns @code{t} while a fade that @code{gpu-transition-start}
+began runs in @var{frame}, or the fade of a blinking cursor.
+@end defun
+
+@defun gpu-capture-frame file &optional frame
+This function saves what redisplay has drawn in @var{frame} as a PNG image in
+@var{file}.  The image does not have the effects, videos and background image.
+It returns @code{t} on success.
+@end defun
+
+@node Video Functions
+@section Video Functions
+
+  These functions control the video of a frame.  Positions and sizes are in
+pixels, from the top left corner of the frame.  Unless something else is
+said, the functions return @code{t} if there is a video.
+
+@defun gpu-video-available-p
+This function returns @code{t} if videos can be played.  On GNU/Linux, it
+loads libmpv.
+@end defun
+
+@defun gpu-video-open file x y width height &optional loop frame
+This function plays the video @var{file} over @var{frame}, in place of the
+video that is there.  If @var{loop} is non-@code{nil}, it starts over at its
+end.  The value is @code{t}, or @code{nil} if @var{file} cannot be opened or
+the backend does not draw @var{frame}.  Whether @var{file} can be played turns
+out later, see @code{gpu-video-error}.  @var{file} can also be a URL that
+begins with @samp{http://} or @samp{https://}.  On GNU/Linux, the function
+signals an error if libmpv is missing, see @code{gpu-video-available-p}.
+@end defun
+
+@defun gpu-video-close &optional frame
+This function stops the video and removes it.
+@end defun
+
+@defun gpu-video-error &optional frame
+This function returns a string that says why the video cannot be played, or
+@code{nil} if no error is known.
+@end defun
+
+@defun gpu-video-move x y width height &optional clip frame
+This function changes the place and the size of the video.  @var{clip} is a
+list @w{@code{(@var{left} @var{top} @var{right} @var{bottom})}} outside of
+which the video is not visible, for example the edges of a window.
+@end defun
+
+@defun gpu-video-pause paused &optional frame
+This function pauses the video if @var{paused} is non-@code{nil}, and
+otherwise lets it go on.
+@end defun
+
+@defun gpu-video-playing-p &optional frame
+This function returns @code{t} while the video plays, and @code{nil} if it is
+paused, has ended or does not exist.
+@end defun
+
+@defun gpu-video-position &optional frame
+@defunx gpu-video-duration &optional frame
+These functions return the position and the duration of the video in seconds,
+or @code{nil} if they are not known.
+@end defun
+
+@defun gpu-video-size &optional frame
+This function returns the size that the video has in its file as a cons cell
+@w{@code{(@var{width} . @var{height})}}, or @code{nil} if it is not known yet.
+@end defun
+
+@defun gpu-video-seek seconds &optional frame
+This function goes to the position @var{seconds}.  A paused video shows its
+picture there.  On GNU/Linux, the value is @code{nil} while the video is not
+loaded yet.
+@end defun
+
+@defun gpu-video-step n &optional frame
+This function pauses the video and goes @var{n} pictures forward, or backward
+if @var{n} is negative.  The value is @code{nil} if @var{n} is 0 or the video
+cannot do that, for example because it is not loaded yet.
+@end defun
+
+@defun gpu-video-set-speed rate &optional frame
+This function sets the speed, from 1/32 to 32.  1.0 is the normal one.
+@end defun
+
+@defun gpu-video-set-volume volume &optional frame
+This function sets the volume, from 0.0 to 1.0.
+@end defun
+
+@defun gpu-video-mute muted &optional frame
+This function turns the sound off if @var{muted} is non-@code{nil}, and
+otherwise on.
+@end defun
+
+@node Canvas Sources
+@section Canvas Sources
+@cindex canvas images
+
+@defun gpu-canvas-set-source canvas source
+This function shows the pictures of @var{source} in place of the pixels of
+@var{canvas}, a canvas image (@pxref{Canvas Images,,, elisp, The Emacs Lisp
+Reference Manual}).  The thread that shows the frames takes the pictures from
+@var{source} without redisplay, also while Lisp code runs.  This is for
+pictures that another thread or process makes, such as those of a web page or
+a video.
+
+@var{source} is a user pointer of a dynamic module (@pxref{Module Values,,,
+elisp, The Emacs Lisp Reference Manual}) to a @code{struct
+emacs_canvas_source}.  The file @file{src/canvas-source.h} in the sources of
+Emacs declares and describes it.  With @code{nil}, @var{canvas} shows its own
+pixels again.
+
+The thread stops looking for pictures when there was no new one for a moment,
+and starts again after a call of @code{canvas-refresh}.  The image properties
+@code{:rotation} and @code{:flip} do not apply to the pictures.  Frames that
+do not use the backend show the pixels of @var{canvas}.
+
+The value is @code{t}, or @code{nil} if the backend has not drawn a frame yet.
+@end defun
+
+@node Latency Functions
+@section Latency Functions
+
+@defun gpu-latency-log enable
+This function starts to record when pictures reach the screen, or stops it if
+@var{enable} is @code{nil}.  Both clear the log.
+@end defun
+
+@defun gpu-latency-mark
+This function makes the log treat the current time like that of a key press.
+@end defun
+
+@defun gpu-latency-samples
+This function returns the log and clears it.  The log keeps the last 4096
+pictures that were put on the screen.  @xref{Troubleshooting}, for the command
+that summarizes them.  The value is a list with one element
+@w{@code{(@var{input} @var{draw} @var{queued} @var{presented} @var{reasons}
+@var{gpu-start} @var{gpu-end})}} for each of them, the oldest first.  All but
+@var{reasons} are times in seconds of the same clock:
+
+@table @var
+@item input
+The oldest key press or scroll event for which redisplay had not drawn
+anything yet, or @code{nil} if there was none.
+@item draw
+When redisplay had finished the oldest change that the picture shows, or
+@code{nil} if it shows no new drawing.
+@item queued
+When Emacs began to put the picture on the screen.
+@item presented
+When it reached the screen, or @code{nil} if the system did not report that.
+@item gpu-start
+@itemx gpu-end
+When the graphics processor began and finished, or @code{nil} with OpenGL.
+@end table
+
+@noindent
+@var{reasons} is a list of symbols that says what other than new drawing made
+the picture necessary: @code{effect} for a cursor effect, @code{fade} for a
+cross-fade or a flash, @code{video}, @code{canvas} for a picture of a canvas
+source, and @code{request} for other changes, such as that of the border.
+@end defun
+
+@node GNU Free Documentation License
+@appendix GNU Free Documentation License
+@include doclicense.texi
+
+@node Key Index
+@unnumbered Key Index
+
+@printindex ky
+
+@node Command and Variable Index
+@unnumbered Command and Variable Index
+
+@printindex fn
+
+@node Concept Index
+@unnumbered Concept Index
+
+@printindex cp
+
+@bye

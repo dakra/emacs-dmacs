@@ -2249,7 +2249,7 @@ the @code{word-wrap-whitespace-characters} user option.  There's also
 a globalized version of that mode called
 @code{global-word-wrap-whitespace-mode}.
 
-@cindex mode, text-area-width
+@cindex mode, Text Area Width
 @findex text-area-width-mode
 @vindex text-area-width
 @vindex text-area-center
@@ -2265,6 +2265,20 @@ the window.
   A line marks the right edge of the text.  If you set
 @code{text-area-border} to @code{both}, centered text has such a line on
 the left as well, and if you set it to @code{nil}, there is none.
+
+  For example, this makes buffers in Text mode and the modes derived from it
+wrap their lines between words at 80 columns, in the middle of the window and
+with a line on both sides:
+
+@lisp
+(setq-default text-area-center t
+              text-area-border 'both)
+(add-hook 'text-mode-hook
+          (lambda ()
+            (setq text-area-width 80)
+            (visual-line-mode)
+            (text-area-width-mode)))
+@end lisp
 
 @vindex word-wrap-by-category
 @findex modify-category-entry

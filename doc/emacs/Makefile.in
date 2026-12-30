@@ -115,6 +115,7 @@ EMACSSOURCES= \
 	${srcdir}/regs.texi \
 	${srcdir}/display.texi \
 	${srcdir}/search.texi \
+	${srcdir}/cursors.texi \
 	${srcdir}/fixit.texi \
 	${srcdir}/files.texi \
 	${srcdir}/buffers.texi \

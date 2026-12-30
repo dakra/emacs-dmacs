@@ -1001,3 +1001,11 @@ branch `dmacs`.
   on Wayland, making a frame does not hang Emacs while a thread waits.
 - **X with GTK 3: Let threads wait while a menu is open**:
   closing a menu does not abort Emacs when a thread handled an error meanwhile.
+
+## Documentation
+
+- **Document the new features in the manuals**: the GPU backend has a manual
+  of its own, `(gpu) Top`, and the Emacs manual a chapter on multiple cursors
+  and sections on the popup of the minibuffer and on indent guides.  `C-h n`
+  lists the new features.  GitHub Pages has the manuals of the branch
+  [online](https://dakra.github.io/emacs-dmacs/).

@@ -47,8 +47,7 @@ Replacing with a Perl-compatible regexp, with a preview while you type:
   [CHANGES.md](CHANGES.md) lists all changes.
 
 By default, the cursor slides to a place nearby, a blinking cursor fades, and
-the effects for windows and popups are on, except the dimming.  [Using the GPU
-backend](#using-the-gpu-backend) describes the options for all effects.
+the effects for windows and popups are on, except the dimming.
 
 A translucent and blurred background, and a video that keeps playing while
 Lisp is busy, on macOS:
@@ -61,6 +60,16 @@ A tree, a table and a QR code in the font Menlo with a `line-spacing` of
 | GNU Emacs | emacs-dmacs |
 | --- | --- |
 | <img src="https://gist.githubusercontent.com/dakra/d27f0b0756f7968c8d5211d2f8acc844/raw/caf8dc246e639ce146be202ec1e652741c9aaecf/box-gnu.png" width="400" alt="Vertical lines with gaps between the rows, and a QR code cut into stripes"> | <img src="https://gist.githubusercontent.com/dakra/d27f0b0756f7968c8d5211d2f8acc844/raw/8467b169b0207951ed385e3b5dba5ac1e36db9b7/box-dmacs.png" width="400" alt="The same text with continuous lines and a solid QR code"> |
+
+## Documentation
+
+The manuals in Emacs describe all of this: `C-h i` lists them, `C-h F` finds
+the description of a command, and `C-h n` lists the new features.  They are
+also online:
+
+- [The GPU backend](https://dakra.github.io/emacs-dmacs/gpu/)
+- [Emacs](https://dakra.github.io/emacs-dmacs/emacs/), with the other features
+- [Emacs Lisp](https://dakra.github.io/emacs-dmacs/elisp/), for the authors of packages
 
 ## Performance
 
@@ -146,10 +155,8 @@ EGL driver that offers `EGL_EXT_platform_xcb`.  If a library is missing,
 `configure` prints a warning and leaves the backend out; with `--with-gpu`
 it stops with an error instead.  `--without-gpu` always leaves it out.
 
-Emacs uses the stock renderer when the only OpenGL driver is a software
-one; set `EMACS_GPU_SOFTWARE=1` to draw with that.  Tooltips always use
-the stock renderer.  After a reset of the GPU the frames use the stock
-renderer; `M-x gpu-enable` makes the selected one use the backend again.
+`M-x gpu-status` shows whether Emacs uses the GPU, and the manual [what to do
+if not](https://dakra.github.io/emacs-dmacs/gpu/Troubleshooting.html).
 
 PCRE regexps need PCRE2 10.36 or later, in the package `libpcre2-dev` or
 `pcre2-devel`.  `configure` prints a warning if it is missing.
@@ -207,13 +214,8 @@ and Emacs uses the stock renderer.  [Home Manager](https://nix-community.github.
 
 ## Using the GPU backend
 
-The backend is enabled at startup.  Set the environment variable
-`EMACS_GPU_DISABLE=1` to start with the stock renderer; on macOS,
-translucent backgrounds are only available with the GPU backend.
-
-`M-x gpu-status` shows the current state.  The options are described
-below and in `M-x customize-group RET gpu`.  The frame parameters that
-start with `ns-` only have an effect with Metal.  For example:
+Emacs uses the backend from the start.  The options are in `M-x
+customize-group RET gpu`.  For example:
 
 ```elisp
 (with-eval-after-load 'gpu
@@ -224,10 +226,14 @@ start with `ns-` only have an effect with Metal.  For example:
           gpu-window-flash 0.4            ; nil for no flash
           gpu-child-frame-fade-in 0.1))   ; nil for no fade
 
-;; Translucent, blurred background with opaque text.
+;; Translucent background with opaque text, on macOS also blurred.
 (add-to-list 'default-frame-alist '(alpha-background . 0.8))
 (add-to-list 'default-frame-alist '(ns-background-blur . 20))
 ```
+
+`M-x gpu-set-cursor` tries another cursor style, and `M-x
+gpu-set-cursor-shader` a cursor shader for Ghostty.  The manual [shows all
+styles in motion](https://dakra.github.io/emacs-dmacs/gpu/Cursor-Styles.html).
 
 A background image, here with `gpu-background-image-opacity` at 0.5 and
 [NASA's photo of the Earth](https://www.nasa.gov/image-detail/fd02_for-pao/)
@@ -235,264 +241,108 @@ from Artemis II:
 
 <img src="https://gist.githubusercontent.com/dakra/d27f0b0756f7968c8d5211d2f8acc844/raw/3e5222f338b01d375d3d436ffb6ca21f56b8c777/background-image.webp" width="800" alt="An Emacs window with Lisp code over a photo of the Earth, which the highlighted line and the mode line cover">
 
-`M-x gpu-latency-report` starts recording how long presents take to
-reach the screen; call it again to see the numbers since the last
-report and a count of the presents by cause.  The times of the graphics
-processor are only known with Metal.
-
-### Options
-
-Set these with `setopt` or Customize, which apply a change at once unless
-noted otherwise.  Durations are in seconds, opacities go from 0.0 to 1.0.
-
-Cursor:
-
-| Option | Default | Description |
-| --- | --- | --- |
-| `gpu-cursor-animation` | `smooth` | Cursor style, see the list below. |
-| `gpu-cursor-smear-duration` | `0.12` | Time the `smear` cursor takes to reach its new cell.  Moves of less than 100 pixels take less, down to half.  0 turns the smear off. |
-| `gpu-trail-length` | `20` | Number of positions in the trail of the `torpedo` cursor, 1 to 40.  A change takes effect after `M-x gpu-enable`. |
-| `gpu-cursor-shader` | `nil` | File with the shader that draws the effect of the `shader` cursor, see below. |
-| `gpu-cursor-shader-duration` | `0.5` | Time the shader runs after a cursor move, at most 60. |
-| `gpu-cursor-shader-margin` | `150` | Pixels around the old and the new place of the cursor that the shader can change, nil for the whole frame. |
-| `gpu-cursor-blink-fade` | `0.2` | Time the cursor of `blink-cursor-mode` takes to appear and to disappear, nil for no fade. |
-| `gpu-cursor-effects-while-typing` | `t` | Whether the cursor effects also play after typing and editing commands; `spring` always does.  While an effect runs, new text can take one refresh of the display longer to show. |
-| `gpu-cursor-typing-commands` | `self-insert-command`, `newline`, `yank`, ... | The commands that count as typing.  A command whose symbol has a non-nil `gpu-typing-command` property counts too. |
-| `gpu-animations-enabled` | `t` | Whether the cursor is drawn by the animation layer.  If nil, it is a plain cursor without effects.  `M-x gpu-toggle-animations` switches it. |
-
-The values of `gpu-cursor-animation`, which `M-x gpu-set-cursor` also
-offers:
-
-- `block`: the cursor of `cursor-type`, without an effect
-- `hollow`: an outlined box
-- `beam`: a thin vertical bar
-
-These ones move, here all with the same commands:
-
-| Style | Description | |
-| --- | --- | --- |
-| `smooth` | Slides to a new place in the same window that is on the same line or on the one above or below.  Moves at once to any other place. | <img src="https://gist.githubusercontent.com/dakra/d27f0b0756f7968c8d5211d2f8acc844/raw/2296d57a5fabc46d76740bb572ca74c494c380f4/cursor-smooth.webp" width="320" alt="The smooth cursor"> |
-| `spring` | Glides to the new position. | <img src="https://gist.githubusercontent.com/dakra/d27f0b0756f7968c8d5211d2f8acc844/raw/eaf691fee6348bf300688234d0de9c68fb396498/cursor-spring.webp" width="320" alt="The spring cursor"> |
-| `smear` | Stretches from the old cell into the new one. | <img src="https://gist.githubusercontent.com/dakra/d27f0b0756f7968c8d5211d2f8acc844/raw/31989849b6ced116096626a3faba76435ea96cfe/cursor-smear.webp" width="320" alt="The smear cursor"> |
-| `torpedo` | Leaves a trail of past positions. | <img src="https://gist.githubusercontent.com/dakra/d27f0b0756f7968c8d5211d2f8acc844/raw/f86699d324685fd68a1bbc62fdd319111a04f67d/cursor-torpedo.webp" width="320" alt="The torpedo cursor"> |
-| `sonicboom` | An expanding ring where the cursor lands after a jump. | <img src="https://gist.githubusercontent.com/dakra/d27f0b0756f7968c8d5211d2f8acc844/raw/1630e3606cf690cf417ba2d0e43040b0591c4dbe/cursor-sonicboom.webp" width="320" alt="The sonicboom cursor"> |
-| `ripple` | Three expanding rings where the cursor lands after a jump. | <img src="https://gist.githubusercontent.com/dakra/d27f0b0756f7968c8d5211d2f8acc844/raw/5c2342aa7335b724928c36aacece8d36e80396b8/cursor-ripple.webp" width="320" alt="The ripple cursor"> |
-| `pixiedust` | A burst of particles where the cursor lands after a jump. | <img src="https://gist.githubusercontent.com/dakra/d27f0b0756f7968c8d5211d2f8acc844/raw/01262ca3c5d19659a39f31249585d928fb53efc3/cursor-pixiedust.webp" width="320" alt="The pixiedust cursor"> |
-| `shader` | The effect of the shader in `gpu-cursor-shader`, here `cursor_blaze.glsl`. | <img src="https://gist.githubusercontent.com/dakra/d27f0b0756f7968c8d5211d2f8acc844/raw/ace450c5eb03ba79cfc2ce6bdebca33080764142/cursor-shader.webp" width="320" alt="The shader cursor"> |
-
-#### Cursor shaders
-
-`M-x gpu-set-cursor-shader` asks for a shader file and uses it for this
-session.  In the init file:
-
-```elisp
-(with-eval-after-load 'gpu
-  (setopt gpu-cursor-shader "~/shaders/cursor_blaze.glsl"
-          gpu-cursor-animation 'shader))
-```
-
-The files have the format of the option `custom-shader` of the terminal
-[Ghostty](https://ghostty.org/docs/config/reference#custom-shader).
-Collections with cursor effects are
-[ghostty-shader-playground](https://github.com/KroneCorylus/ghostty-shader-playground)
-and
-[ghostty-cursor-shaders](https://github.com/sahaj-b/ghostty-cursor-shaders).
-Loading a shader needs the programs `glslang` and `spirv-cross`, which are
-packages of these names in Homebrew and Arch Linux.
-
-A shader runs only for `gpu-cursor-shader-duration` after a cursor move,
-so shaders that change the whole screen all the time, such as a CRT
-effect, are not useful here.  While one runs, new text can take one
-refresh of the display longer to show.
-
-Windows and frames:
-
-| Option | Default | Description |
-| --- | --- | --- |
-| `gpu-window-border-width` | `2` | Width in pixels of the border around the selected window, nil for none. |
-| `gpu-window-border-color` | `link` | Color of that border: a color name, or a face whose foreground is used. |
-| `gpu-inactive-window-dim` | `nil` | Opacity of the overlay that dims the windows other than the selected one, nil for none. |
-| `gpu-inactive-window-dim-color` | `nil` | Color of that overlay, nil for the frame's background color. |
-| `gpu-window-flash` | `0.4` | Time a window flashes when it becomes the selected one, at most 2, nil for no flash. |
-| `gpu-window-flash-opacity` | `0.1` | Opacity the flash starts with. |
-| `gpu-child-frame-fade-in` | `0.1` | Time a child frame takes to fade in when it is shown, at most 2, nil for no fade.  On macOS the fade runs only while Emacs is idle: a child frame shown before a long computation appears after it. |
-| `gpu-buffer-transitions` | `t` | Whether the old contents fade out when a window shows another buffer. |
-| `gpu-buffer-transition-duration` | `0.15` | Time that cross-fade takes. |
-| `gpu-background-image` | `nil` | Image file to show behind the text, nil for none.  It is scaled to fill the frame and does not scroll. |
-| `gpu-background-image-opacity` | `0.3` | How strongly the image covers the background color, above 0.0. |
-
-The border, the dimming and the flash appear only in the frame that has
-the input focus.
-
-The background image shows through the default background and the fringes.
-Other background colors, such as those of the mode line and the region,
-cover it, and so does a buffer with a default background of its own.
-Child frames do not show it.  A frame with an image is opaque, whatever its
-`alpha-background` is.  On X11, child frames do not fade in while there is
-an image, and a display without an alpha channel cannot show one.
-
-Text:
-
-| Option | Default | Description |
-| --- | --- | --- |
-| `gpu-builtin-box-drawing` | `t` | Whether the backend draws box-drawing characters, block elements, braille patterns and powerline separators itself.  If nil, they come from the font. |
-
-Video files open in `gpu-video-mode`, which plays them in the buffer.  On
+Video files open in a buffer that plays them, with the keys of mpv.  On
 GNU/Linux that needs libmpv.
 
-| Option | Default | Description |
-| --- | --- | --- |
-| `gpu-video-file-extensions` | `("mp4" "mov" "m4v" "3gp")`, on GNU/Linux also `"mkv"`, `"webm"` and others | Extensions of the files to open in that mode.  Call `gpu-video-register-auto-mode` after a change. |
-| `gpu-video-controls-inside` | `nil` | Whether the button, the times and the progress bar cover the bottom of the video, while it is paused and for a few seconds after a command or a movement of the mouse.  If nil, they are in a line below it. |
-| `gpu-video-seek-step` | `5` | Seconds that the left and right arrow keys jump. |
-| `gpu-video-seek-long-step` | `60` | Seconds that the up and down arrow keys jump. |
-
-`gpu-enable-on-startup` is set to t at startup, after the init file, so
-it cannot be used to turn the backend off; use `EMACS_GPU_DISABLE` for
-that.
-
-### Frame parameters
-
-| Parameter | Description |
-| --- | --- |
-| `alpha-background` | Opacity of the backgrounds, 0.0 to 1.0.  Text stays opaque. |
-| `ns-background-blur` | Radius of the blur applied to what shows through a translucent background. |
-| `ns-alpha-elements` | The backgrounds that become translucent, a symbol or a list of symbols: `ns-alpha-default` (the frame background and text in the default face), `ns-alpha-glyphs` (the backgrounds of other faces), `ns-alpha-fringe` (fringes and internal borders) or `ns-alpha-all`.  When unset, all of them. |
+Manual: [The GPU Display Backend of Emacs](https://dakra.github.io/emacs-dmacs/gpu/), in Emacs `C-h i m GPU RET`.
 
 ## Multiple cursors
 
+`C->` and `C-<` add a cursor at the next or previous match of the region, or on
+the next or previous line.  `M-s m` adds them at all matches, and
+`C-<mouse-1>` where you click.  Then edit as usual, and remove them with `C-g`.
+
 Here they turn six lines into CSS variables.  Then `M-s m` in the prompt of
-`C-M-%` puts a cursor at each match of a regexp, see [Search and
-replace](#search-and-replace):
+`C-M-%` puts a cursor at each match of a regexp:
 
 <img src="https://gist.githubusercontent.com/dakra/d27f0b0756f7968c8d5211d2f8acc844/raw/d224a3207a811057c0ce420310ff16c9f3cb2d65/multi-cursor.webp" width="800" alt="Six cursors, one on each line, add two dashes, a colon and a semicolon to the lines, and after a search for the colors six cursors change them to upper case">
 
-| Key | Action |
-|---|---|
-| `C->`, `C-<` | Add a cursor at the next or previous match of the region, or on the next or previous line. |
-| `M-S-<down>`, `M-S-<up>` | The same; text terminals often cannot send `C->`. |
-| `M-s m` | Add cursors at all matches of the region or the symbol at point, first in the current defun and then in the buffer. |
-| `C-<mouse-1>` | Add a cursor where you click, or remove the one there.  The buffer menu of GNU Emacs is on `C-S-<mouse-1>`.  On macOS, `context-menu-mode` uses this click for the context menu. |
+`C-S-<mouse-1>` opens the buffer menu that GNU Emacs has on `C-<mouse-1>`.
+On macOS, `context-menu-mode` uses `C-<mouse-1>` for the context menu.
 
-While there are several cursors:
+Manual: [Editing with Multiple Cursors](https://dakra.github.io/emacs-dmacs/emacs/Multiple-Cursors.html), also
+for those who come from the package `multiple-cursors`, and [for
+packages](https://dakra.github.io/emacs-dmacs/elisp/Multiple-Cursors.html).
 
-| Key | Action |
-|---|---|
-| `C-.`, `C-,` | Skip the outermost match, or remove its cursor, in the direction in which you last added one. |
-| `C-v`, `M-v` | Go to the next or previous cursor.  `C-,` then removes the one you are at and goes on to the next. |
-| `C-g` | Deactivate the regions, and then remove the other cursors.  If they have killed different texts, `C-x r y` inserts these below each other. |
+## Regexps
 
-To give the other cursors their own color:
+Commands that read a regexp to search buffers with, such as `C-M-s`, `C-M-%`
+and `occur`, take one in the syntax of Perl, which [PCRE2](https://www.pcre.org)
+implements.  `M-s p` changes between PCRE and Emacs syntax while you type it,
+and `(setopt search-pcre nil)` makes Emacs syntax the default.
 
-```elisp
-(set-face-background 'secondary-cursor "orange")
-```
-
-Commands without a key:
-
-- `multi-cursor-mark-more` adds, skips and removes cursors with the arrow
-  keys.
-- `multi-cursor-mark-next-symbol` and `multi-cursor-mark-previous-symbol` add
-  a cursor at the next place where the symbol at point is a whole symbol.
-- `multi-cursor-mark-all` adds cursors at all matches in the buffer, and
-  `multi-cursor-edit-lines` on each line of the region.
-- `multi-cursor-align`, `multi-cursor-insert-numbers`,
-  `multi-cursor-insert-letters`, `multi-cursor-reverse-regions`,
-  `multi-cursor-sort-regions` and `multi-cursor-hide-unmatched-lines-mode`
-  work on the cursors there are.
-
-A command that asks something asks once.  Commands that change neither text
-nor point run once; list those that should run at all cursors in
-`multi-cursor-commands-for-all`, and those that should not in
-`multi-cursor-commands-once`:
+In Lisp code, `#"..."` is a PCRE regexp.  Backslashes are not doubled in
+it, and all search functions accept it:
 
 ```elisp
-(setopt multi-cursor-commands-for-all '(eval-last-sexp))
+(re-search-forward #"(?<key>\w+)\s*=\s*(\d+)(?=px)")
+(string-match (concat #"^\s*" (pcre-quote name) #"\b") line)
 ```
 
-The node `(elisp) Multiple Cursors` in the manual describes what packages
-can do to support them.
+Regexps in user options and in the Lisp code of Emacs have Emacs syntax.
+Another Emacs cannot read a file with `#"..."` in it.
+
+Manual: [the differences for users](https://dakra.github.io/emacs-dmacs/emacs/Regexp-Search.html) and [for Lisp
+code](https://dakra.github.io/emacs-dmacs/elisp/PCRE-Regexps.html).
 
 ## Search and replace
 
 `M-%`, `C-M-%`, `replace-string` and `replace-regexp` read the text to
 replace and the replacement in one prompt, and the buffer shows what the
-matches will look like.  `RET` or `TAB` goes on to the replacement, `C-s` and
-`C-r` select a match.  `M-%` followed by one of these keys changes how to
-search and replace; `M-s` does the same, however the prompt was opened:
+matches will look like.  In the prompt, `M-%` and another key change how to
+search and replace: `M-% r` makes the text a regexp, `M-% SPC` replaces in the
+whole buffer, and `M-% m` puts a cursor at each match instead.
+`(setopt query-replace-live nil)` brings back a prompt for each of the two.
 
-| Key | Changes |
-| --- | --- |
-| `r`, `p` | Regexp, syntax of the regexp (PCRE or Emacs) |
-| `w`, `c`, `l` | Whole words, case, whether a space matches any whitespace |
-| `d`, `SPC` | Direction, whole buffer |
-| `q` | Ask about each match, or replace all |
-| `a` | Start at the selected match and ask from there |
-| `m` | Put a cursor at each match instead of replacing (see [Multiple cursors](#multiple-cursors)) |
-
-`(setopt query-replace-live nil)` brings back a prompt for each of the two,
-and `query-replace-show-preview` says what the preview looks like.
+Manual: [The Prompt of the Replacement
+Commands](https://dakra.github.io/emacs-dmacs/emacs/Replacement-Prompt.html).
 
 ## Minibuffer in a popup
 
 With `minibuffer-popup-mode`, a command that reads with completion does so in
 a child frame over the text.  The minibuffer itself is there, so Vertico,
-Icomplete, Marginalia, Consult and Embark work as usual.  By default, the
-popup is at the bottom of the selected window.  To see `M-x` in the middle of
-the frame, at 80% of its width, and translucent popups:
+Icomplete, Marginalia, Consult and Embark work as usual.  To see `M-x` in the
+middle of the frame, at 80% of its width:
 
 ```elisp
-(setq minibuffer-popup-commands
-      '((execute-extended-command (frame . center) 0.8)))
-(setopt minibuffer-popup-parameters
-        '((left-fringe . 4) (right-fringe . 4) (alpha-background . 70)))
+(setopt minibuffer-popup-commands
+        '((execute-extended-command (frame . center) 0.8)))
 (minibuffer-popup-mode)
 ```
 
-A command without a position in this list, such as `(find-file)`, uses the
-ordinary minibuffer.  Text terminals do so for all commands.
+Manual: [Completing in a Popup](https://dakra.github.io/emacs-dmacs/emacs/Completion-Popup.html).
 
 ## Notifications
 
-On macOS, `ns-notifications-notify` posts to the Notification Center, and ERC
-uses it.  It works like `notifications-notify` on GNU/Linux, and `:reply` adds
-a field to answer in:
+On macOS, `ns-notifications-notify` posts to the Notification Center, with
+buttons and a field for a reply, and ERC uses it.  It works like
+`notifications-notify` on GNU/Linux:
 
 ```elisp
 (ns-notifications-notify
  :title "Build finished"
- :body "Install it?"
- :actions '("install" "Install" "later" "Later")
- :reply "Answer..."
- :on-action (lambda (_id key) (message "Action: %s" key))
- :on-reply (lambda (_id text) (message "Reply: %s" text)))
+ :on-action (ns-notifications-show-buffer))   ; a click shows this buffer
 ```
-
-With `:on-action (ns-notifications-show-buffer)`, a click on the notification
-goes to the buffer that was current when it was posted.
 
 macOS asks once whether Emacs may show notifications.  Emacs has to run from
 its app and have a graphical frame, which a daemon gets with the first
 `emacsclient -c`.
 
+Manual: [Desktop Notifications](https://dakra.github.io/emacs-dmacs/elisp/Desktop-Notifications.html).
+
 ## Narrow text
 
 `text-area-width-mode` limits the text of a buffer to `fill-column` columns and
 the rest of the window stays empty.  With `visual-line-mode`, long lines wrap
-between words there.  The width follows the size of the text and leaves line
-numbers out.  A line marks the right edge of the text, unless
-`text-area-border` is `nil`.  For all text modes, 80 columns wide and centered,
-with a line on both sides:
+between words there:
 
 ```elisp
-(setq-default text-area-center t
-              text-area-border 'both)
-(add-hook 'text-mode-hook
-          (lambda ()
-            (setq text-area-width 80)     ; without this line: `fill-column'
-            (visual-line-mode)
-            (text-area-width-mode)))
+(setq-default text-area-center t)         ; in the middle of the window
+(add-hook 'text-mode-hook #'visual-line-mode)
+(add-hook 'text-mode-hook #'text-area-width-mode)
 ```
+
+Manual: [Visual Line Mode](https://dakra.github.io/emacs-dmacs/emacs/Visual-Line-Mode.html).
 
 ## Indent guides
 
@@ -508,54 +358,5 @@ typing and scrolling take about as long as without the mode.
 (add-hook 'yaml-ts-mode-hook #'indent-guides-mode)
 ```
 
-Examples of what the init file can change:
-
-```elisp
-(setopt indent-guides-highlight 'block    ; only the block around point, or nil
-        indent-guides-scope-only t        ; hide what is dim
-        indent-guides-dashed nil)         ; solid lines
-;; What is dim: a color between the background and that of the other guides.
-(custom-set-faces
- '(indent-guide-outside ((((type graphic)) :background "gray20")
-                         (t :foreground "gray30"))))
-;; One level for nested brackets, for languages without code in brackets.
-(add-hook 'python-base-mode-hook
-          (lambda ()
-            (setq-local indent-guides-flat-brackets '(?\( ?\[ ?\{))))
-(require 'indent-guides)                  ; nothing dim in YAML
-(add-to-list 'indent-guides-scope-nodes '(yaml))
-;; A color for each level.
-(setopt indent-guides-depth-faces '(error warning success link))
-```
-
-The mode finds the number of columns of a level in the variables of the major
-mode; the buffer-local variable `indent-guides` overrides it.  Without a
-background, the faces `indent-guide`, `indent-guide-current` and
-`indent-guide-outside` get their colors from the theme.
-
-## Regexps
-
-Commands that read a regexp to search buffers with take one in the syntax
-of Perl, which [PCRE2](https://www.pcre.org) implements: Isearch
-(`C-M-s`), `query-replace-regexp` (`C-M-%`), `occur`, `flush-lines`,
-`highlight-regexp`, the RE Builder, the commands of Dired and Ibuffer that
-mark by regexp, `project-search` and others.  Commands that pass the regexp
-to another program, such as `project-find-regexp`, do not.
-
-- `M-s p` changes between PCRE and Emacs syntax, during a search and while
-  you type a regexp in the minibuffer.
-- `(setopt search-pcre nil)` makes Emacs syntax the default.
-- In the replacement text, `\1` and `\&` stand for a group and the match, as
-  always in Emacs.
-
-In Lisp code, `#"..."` is a PCRE regexp.  Backslashes are not doubled in
-it, and all search functions accept it:
-
-```elisp
-(re-search-forward #"(?<key>\w+)\s*=\s*(\d+)(?=px)")
-(string-match (concat #"^\s*" (pcre-quote name) #"\b") line)
-```
-
-Regexps in user options and in the Lisp code of Emacs have Emacs syntax.
-Another Emacs cannot read a file with `#"..."` in it.  The manual has the
-details, in the node `(elisp) PCRE Regexps`.
+Manual: [Indent Guides](https://dakra.github.io/emacs-dmacs/emacs/Indent-Guides.html), with the options for
+colors, dashes, brackets and the block around point.

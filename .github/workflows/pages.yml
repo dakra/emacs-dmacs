@@ -1,0 +1,50 @@
+name: Manuals
+
+on:
+  push:
+    branches: [dmacs]
+    paths: ['doc/**', '.github/pages/**', '.github/workflows/pages.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: sudo apt-get update && sudo apt-get install -y texinfo
+      - name: Build the manuals
+        run: |
+          version=$(sed -n 's/^AC_INIT(\[GNU Emacs\], \[\([0-9.]*\)\].*/\1/p' configure.ac)
+          echo "@set EMACSVER $version" > doc/emacs/emacsver.texi
+          mkdir public
+          cp .github/pages/index.html .github/pages/manual.css public
+          cp .github/pages/htmlxref.cnf .
+          for manual in doc/emacs/emacs doc/lispref/elisp doc/misc/gpu; do
+            makeinfo --html --no-warn --css-ref=../manual.css \
+              -I doc/emacs -I doc/lispref -I doc/misc \
+              -o "public/${manual##*/}" "$manual.texi"
+          done
+          cp doc/lispref/elisp_type_hierarchy.jpg public/elisp
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: public
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v5

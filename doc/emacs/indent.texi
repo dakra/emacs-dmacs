@@ -55,6 +55,7 @@ repositioned to the first non-whitespace character on the line.
 * Tab Stops::             Stop points for indentation in Text modes.
 * Just Spaces::           Using only space characters for indentation.
 * Indent Convenience::    Optional indentation features.
+* Indent Guides::         Vertical lines that show the indentation.
 * Code Alignment::        Making common parts of lines start at the same column.
 @end menu
 
@@ -267,8 +268,11 @@ by default.  To toggle this minor mode, type @kbd{M-x
 electric-indent-mode}.  To toggle the mode in a single buffer,
 use @kbd{M-x electric-indent-local-mode}.
 
+@node Indent Guides
+@section Indent Guides
 @cindex indent guides
 @cindex mode, Indent Guides
+
 @findex indent-guides-mode
 @vindex indent-guides
   Indent Guides mode shows vertical lines, the @dfn{indent guides}, in
