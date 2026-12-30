@@ -4006,10 +4006,22 @@ in_ellipses_for_invisible_text_p (struct display_pos *pos, struct window *w)
 }
 
 
+/* Set the position of IT in IT->string to the one of POS, or to the end if
+   the string was replaced by a shorter one.  */
+
+static void
+init_string_pos (struct it *it, struct display_pos *pos)
+{
+  it->current.string_pos
+    = string_pos (min (CHARPOS (pos->string_pos), SCHARS (it->string)),
+		  it->string);
+}
+
 /* Initialize IT for stepping through current_buffer in window W,
    starting at position POS that includes overlay string and display
-   vector/ control character translation position information.  Value
-   is false if there are overlay strings with newlines at POS.  */
+   vector/ control character translation position information.  The string
+   of POS can be gone, if fontification of the lines below removed it.
+   Value is false if there are overlay strings with newlines at POS.  */
 
 static bool
 init_from_display_pos (struct it *it, struct window *w, struct display_pos *pos)
@@ -4066,7 +4078,8 @@ init_from_display_pos (struct it *it, struct window *w, struct display_pos *pos)
 
   /* If position is within an overlay string, set up IT to the right
      overlay string.  */
-  if (pos->overlay_string_index >= 0)
+  if (pos->overlay_string_index >= 0
+      && pos->overlay_string_index < it->n_overlay_strings)
     {
       int relative_index;
 
@@ -4094,7 +4107,7 @@ init_from_display_pos (struct it *it, struct window *w, struct display_pos *pos)
       eassert (STRINGP (it->string));
       it->object = it->string;
       it->multibyte_p = STRING_MULTIBYTE (it->string);
-      it->current.string_pos = pos->string_pos;
+      init_string_pos (it, pos);
       it->method = GET_FROM_STRING;
       it->stop_charpos = 0;
       it->end_charpos = SCHARS (it->string);
@@ -4138,13 +4151,12 @@ init_from_display_pos (struct it *it, struct window *w, struct display_pos *pos)
 	}
     }
 
-  if (CHARPOS (pos->string_pos) >= 0)
+  if (CHARPOS (pos->string_pos) >= 0 && STRINGP (it->string))
     {
       /* Recorded position is not in an overlay string, but in another
 	 string.  This can only be a string from a `display' property.
 	 IT should already be filled with that string.  */
-      it->current.string_pos = pos->string_pos;
-      eassert (STRINGP (it->string));
+      init_string_pos (it, pos);
       if (it->bidi_p)
 	bidi_init_it (IT_STRING_CHARPOS (*it), IT_STRING_BYTEPOS (*it),
 		      FRAME_WINDOW_P (it->f), &it->bidi_it);
@@ -4156,8 +4168,8 @@ init_from_display_pos (struct it *it, struct window *w, struct display_pos *pos)
     {
       if (it->dpvec == NULL)
 	get_next_display_element (it);
-      eassert (it->dpvec && it->current.dpvec_index == 0);
-      it->current.dpvec_index = pos->dpvec_index;
+      if (it->dpvec && pos->dpvec_index < it->dpend - it->dpvec)
+	it->current.dpvec_index = pos->dpvec_index;
     }
 
   CHECK_IT (it);
