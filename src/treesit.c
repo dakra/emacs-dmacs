@@ -1629,6 +1629,7 @@ treesit_record_change (ptrdiff_t start_byte, ptrdiff_t old_end_byte,
 
 static TSRange *treesit_make_ts_ranges (Lisp_Object, Lisp_Object,
 					uint32_t *);
+static void treesit_sync_ranges (Lisp_Object);
 
 /* Comment (ref:visible-beg-null)  The purpose of visible_beg/end is to
    keep track of "which part of the buffer does the tree-sitter tree
@@ -1690,6 +1691,7 @@ treesit_sync_visible_region (Lisp_Object parser)
     {
       XTS_PARSER (parser)->visible_beg = BUF_BEGV_BYTE (buffer);
       XTS_PARSER (parser)->visible_end = BUF_ZV_BYTE (buffer);
+      treesit_sync_ranges (parser);
       return;
     }
 
@@ -1808,6 +1810,16 @@ treesit_sync_visible_region (Lisp_Object parser)
       eassert (visi_beg_linecol.bytepos == visible_beg);
       eassert (visi_end_linecol.bytepos == visible_end);
     }
+
+  treesit_sync_ranges (parser);
+}
+
+/* Set the ranges of PARSER again after its visible_beg or visible_end
+   changed: tree-sitter's ranges are relative to visible_beg.  */
+static void
+treesit_sync_ranges (Lisp_Object parser)
+{
+  struct buffer *buffer = XBUFFER (XTS_PARSER (parser)->buffer);
 
   /* Fix ranges so that the ranges stays with in visible_end.  Here we
      try to do minimal work so that the ranges is minimally correct and
