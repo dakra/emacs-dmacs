@@ -400,8 +400,10 @@ The syntax tables aren't stored directly since they're quite large."
   ;; non-paren syntax here. so that the list commands will work on "< ... >"
   ;; even when there's unbalanced other parens inside them.
   ;;
-  ;; This variable is nil for languages which don't have template stuff.
-  t  (if (c-lang-const c-recognize-<>-arglists)
+  ;; This variable is nil for languages which have neither template stuff nor
+  ;; include directives, whose file name can be in "<" and ">".
+  t  (if (or (c-lang-const c-recognize-<>-arglists)
+	     (c-lang-const c-cpp-include-directives))
      `(lambda ()
 	;(if (c-lang-const c-recognize-<>-arglists)
 	(let ((table (funcall ',(c-lang-const c-make-mode-syntax-table))))
