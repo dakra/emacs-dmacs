@@ -26156,8 +26156,9 @@ maybe_produce_line_number (struct it *it)
     this_line = display_count_lines_visually (it);
   else
     {
-      if (!last_line)
+      if (!it->lnum_bytepos)
 	{
+	  first_time = true;
 	  /* If possible, reuse data cached by line-number-mode.  */
 	  check_base_line_number (it->w);
 	  if (it->w->base_line_number > 0
@@ -26176,8 +26177,6 @@ maybe_produce_line_number (struct it *it)
 	    }
 	  else
 	    start_from = beg_byte;
-	  if (!it->lnum_bytepos)
-	    first_time = true;
 	}
       else
 	start_from = it->lnum_bytepos;
@@ -26195,7 +26194,8 @@ maybe_produce_line_number (struct it *it)
 	last_line + display_count_lines_logically (start_from,
 						   IT_BYTEPOS (*it),
 						   IT_CHARPOS (*it), &bytepos);
-      eassert (this_line > 0 || (this_line == 0 && start_from == beg_byte));
+      eassert (this_line > 0
+	       || (this_line == 0 && (start_from == beg_byte || !first_time)));
       eassert (bytepos == IT_BYTEPOS (*it));
     }
 
