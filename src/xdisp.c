@@ -6687,7 +6687,7 @@ handle_single_display_spec (struct it *it, Lisp_Object spec, Lisp_Object object,
       /* We want the string to inherit the paragraph direction of the
          parent object, so we need to calculate that if not yet done.  */
       ptrdiff_t eob = (BUFFERP (object) ? ZV : it->end_charpos);
-      if (it->bidi_it.first_elt && it->bidi_it.charpos < eob)
+      if (it->bidi_p && it->bidi_it.first_elt && it->bidi_it.charpos < eob)
 	bidi_paragraph_init (it->paragraph_embedding, &it->bidi_it, true);
 
       /* Save current settings of IT so that we can restore them
@@ -25716,7 +25716,7 @@ push_prefix_prop (struct it *it, Lisp_Object prop, int from_buffer)
   /* We want the string to inherit the paragraph direction of the parent
      object, so we need to calculate that if not yet done.  */
   ptrdiff_t eob = (STRINGP (it->string) ? SCHARS (it->string) : ZV);
-  if (it->bidi_it.first_elt && it->bidi_it.charpos < eob)
+  if (it->bidi_p && it->bidi_it.first_elt && it->bidi_it.charpos < eob)
     bidi_paragraph_init (it->paragraph_embedding, &it->bidi_it, true);
 
   /* We need to save the current buffer/string position, so it will be

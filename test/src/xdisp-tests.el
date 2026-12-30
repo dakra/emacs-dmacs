@@ -479,4 +479,16 @@ If the prefix is wider than the line, the rest of the text is truncated."
           (should (= (cdr (xdisp-tests--text-size 1 (point-max)))
                      (if truncate-lines 1 3))))))))
 
+(ert-deftest xdisp-tests--text-size-after-long-string ()
+  "The end of a buffer can follow a string longer than the buffer."
+  (dolist (prop '((line-prefix "> ") (display "x\ny")))
+    (with-temp-buffer
+      (insert "ab\n")
+      (overlay-put (make-overlay 1 (point-max)) 'before-string
+                   (concat "c1\n" (apply #'propertize "c2\nc3\nc4\n" prop)))
+      (save-window-excursion
+        (set-window-buffer nil (current-buffer))
+        (should (equal (xdisp-tests--text-size (point-max) (point-max))
+                       '(0 . 0)))))))
+
 ;;; xdisp-tests.el ends here
