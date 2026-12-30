@@ -466,6 +466,10 @@ Each element has the format:
     ("1 2 3" "C-M-% [0-9] RET x RET y C-w x y C-M-c y ^ u n q" "x xy 3")
     ("1 2 3" "C-M-% [0-9] RET x RET y C-w x y C-M-c y u n q" "1 xy 3")
     ("a b" "M-% a RET x RET , C-w x y C-M-c u y" "xy b")
+    ;; Text typed after C-w is not a part of the next match.
+    ("abab" "C-M-% a\\|b RET x RET C-w z z C-M-c y y y y" "zzxxx")
+    ("abab" "C-M-% \\(a\\)\\|\\(b\\) RET [\\2] RET C-w z C-M-c y y q" "z[b]ab")
+    ("12345" "C-M-% [0-9] RET x RET C-w z z C-d C-M-c y y n y" "zzx4x")
     ;; Undo keeps text that was inserted before the match with C-r.
     ("1 2" "C-M-% [0-9] RET x RET y C-r M-< Z C-M-c u n q" "Z1 2")
     ("1 2" "C-M-% [0-9] RET x RET y C-r M-< C-d Z Z C-M-c u n q" "ZZ1 2")

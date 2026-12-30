@@ -3709,7 +3709,17 @@ characters."
 			 (setq real-match-data (replace-match-data
 						nil real-match-data))
 			 (replace-dehighlight)
-			 (save-excursion (recursive-edit))
+			 (let ((end (copy-marker (point) t)))
+			   (save-excursion (recursive-edit))
+			   ;; The next match begins after the text typed here.
+			   (when (and (consp match-again) (not backward))
+			     (cl-loop for (b e) on match-again by #'cddr
+				      when (and b (>= b (point)))
+				      do (set-marker b (max b end))
+				      (set-marker e (max e end)))
+			     ;; Search again if its text was deleted.
+			     (when (= (nth 0 match-again) (nth 1 match-again))
+			       (setq match-again t))))
 			 ;; `undo' leaves this match alone.
 			 (when last-was-act-and-show (pop stack))
 			 (setq replaced 'edited backup-elt nil
