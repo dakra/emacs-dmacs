@@ -14071,7 +14071,7 @@ echo_area_display (bool update_frame_p)
 	 here could cause confusion.  */
       if (update_frame_p && !redisplaying_p)
 	{
-	  if (window_height_changed_p
+	  if ((window_height_changed_p || f->fonts_changed)
 	      /* Don't do this if Emacs is shutting down.  Redisplay
 	         needs to run hooks.  */
 	      && !NILP (Vrun_hooks))
@@ -24987,6 +24987,13 @@ append_space_for_newline (struct it *it, bool default_face_p)
       return true;
     }
 
+  else if (FRAME_WINDOW_P (it->f) && !it->f->fonts_changed)
+    {
+      /* The cursor at the end of the line needs the space.  */
+      it->w->ncols_scale_factor++;
+      it->f->fonts_changed = true;
+    }
+
   return false;
 }
 
@@ -26568,8 +26575,11 @@ display_line (struct it *it, int cursor_vpos)
   /* We always start displaying at hpos zero even if hscrolled.  */
   eassert (it->hpos == 0 && it->current_x == 0);
 
-  if (MATRIX_ROW_VPOS (row, it->w->desired_matrix)
-      >= it->w->desired_matrix->nrows)
+  /* 'update_window' does not draw the row for the mode line as text, but a
+     terminal has no row to spare.  */
+  if (row >= (FRAME_WINDOW_P (it->f)
+	      ? MATRIX_MODE_LINE_ROW (it->w->desired_matrix)
+	      : MATRIX_BOTTOM_TEXT_ROW (it->w->desired_matrix, it->w)))
     {
       it->w->nrows_scale_factor++;
       it->f->fonts_changed = true;
@@ -27498,7 +27508,10 @@ display_line (struct it *it, int cursor_vpos)
 	  p = where = row->glyphs[area];
 	  p_used = &(row->used[area]);
 
-	  /* Copy the arrow glyphs.  */
+	  /* Copy the arrow glyphs that the row has room for.  */
+	  arrow_used_glyphs = min (arrow_used_glyphs,
+				   row->glyphs[area + 1] - row->glyphs[area]);
+	  arrow_end = glyph + arrow_used_glyphs;
 	  while (glyph < arrow_end)
 	    *p++ = *glyph++;
 
