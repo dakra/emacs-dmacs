@@ -20920,6 +20920,8 @@ redisplay_window (Lisp_Object window, bool just_this_one_p)
   bool used_current_matrix_p = false;
   bool temp_scroll_step = false;
   bool vscroll_disabled = false;
+  /* True if moving the window start by the scroll margin was tried.  */
+  bool start_moved = false;
   specpdl_ref count = SPECPDL_INDEX ();
   int rc;
   int centering_position = -1;
@@ -21884,8 +21886,9 @@ redisplay_window (Lisp_Object window, bool just_this_one_p)
 	 point just above/below the scroll margin.  If we ended up
 	 with point's row partially visible, move the window start to
 	 make that row fully visible and out of the margin.  */
-      if (scroll_conservatively > SCROLL_LIMIT)
+      if (scroll_conservatively > SCROLL_LIMIT && !start_moved)
 	{
+	  start_moved = true;
 	  int window_total_lines
 	    = WINDOW_TOTAL_LINES (w) * FRAME_LINE_HEIGHT (f) / frame_line_height;
 	  bool move_down = w->cursor.vpos >= window_total_lines / 2;
@@ -21893,14 +21896,14 @@ redisplay_window (Lisp_Object window, bool just_this_one_p)
 	  move_it_by_lines (&it, move_down ? margin + 1 : -(margin + 1));
 	  clear_glyph_matrix (w->desired_matrix);
 	  if (1 == try_window (window, it.current.pos,
-			       TRY_WINDOW_CHECK_MARGINS))
+			       TRY_WINDOW_CHECK_MARGINS)
+	      && w->cursor.vpos >= 0)
 	    goto done;
 	}
-
       /* If centering point failed to make the whole line visible,
 	 put point at the top instead.  That has to make the whole line
 	 visible, if it can be done.  */
-      if (centering_position == 0)
+      else if (centering_position == 0)
 	goto done;
 
       clear_glyph_matrix (w->desired_matrix);
@@ -22720,12 +22723,18 @@ try_window_reusing_current_matrix (struct window *w)
 	}
 
       /* Adjust window end.  A null value of last_text_row means that
-	 the window end is in reused rows which in turn means that
-	 only its vpos can have changed.  */
+	 the window end is in reused rows.  The old value of the window
+	 end can be from another try to display W.  */
       if (last_text_row)
 	adjust_window_ends (w, last_text_row, false);
       else
-	w->window_end_vpos -= nrows_scrolled;
+	{
+	  row = first_row_to_display - nrows_scrolled - 1;
+	  while (row > MATRIX_FIRST_TEXT_ROW (w->current_matrix)
+		 && !MATRIX_ROW_DISPLAYS_TEXT_P (row))
+	    --row;
+	  adjust_window_ends (w, row, true);
+	}
 
       w->window_end_valid = false;
       w->desired_matrix->no_scrolling_p = true;
