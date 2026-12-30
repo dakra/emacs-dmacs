@@ -841,6 +841,21 @@ BODY is the test body."
                (treesit-parser-root-node parser))
               "(document (array (number)))")))))
 
+(ert-deftest treesit-narrow-pre-redisplay ()
+  "Redisplay parses the same text as font-lock in a narrowed buffer."
+  (skip-unless (treesit-language-available-p 'json))
+  (with-temp-buffer
+    (insert "[1,2,3,4,5]")
+    (setq-local treesit-primary-parser (treesit-parser-create 'json))
+    (let ((node (treesit-parser-root-node treesit-primary-parser)))
+      (narrow-to-region 4 7)
+      (treesit--pre-redisplay (selected-window))
+      (should-not (treesit-node-check node 'outdated))
+      (setq treesit--pre-redisplay-tick nil)
+      (let ((font-lock-dont-widen t))
+        (treesit--pre-redisplay (selected-window)))
+      (should (treesit-node-check node 'outdated)))))
+
 (ert-deftest treesit-narrow-changed-regions ()
   "Changed regions are in the narrowed region if no range of the parser is."
   (skip-unless (treesit-language-available-p 'json))

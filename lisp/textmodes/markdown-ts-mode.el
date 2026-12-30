@@ -1870,7 +1870,10 @@ Skip matches already inside tree-sitter link or autolink nodes."
       (let* ((uri-start (match-beginning 0))
              (uri-end (match-end 0))
              (uri (match-string 0))
-             (node (treesit-node-at uri-start 'markdown-inline))
+             ;; Parse the same text as font-lock.
+             (node (save-restriction
+                     (widen)
+                     (treesit-node-at uri-start 'markdown-inline)))
              (parent (and node (treesit-node-parent node)))
              (parent-type (and parent (treesit-node-type parent))))
         (unless (or (member parent-type

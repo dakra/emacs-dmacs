@@ -2336,16 +2336,22 @@ parser."
               (signal 'treesit-no-parser nil))))
     (car (treesit-parser-list))))
 
-(defun treesit--pre-redisplay (&rest _)
-  "Force a reparse on primary parser and mark regions to be fontified."
+(defun treesit--pre-redisplay (&optional window)
+  "Force a reparse on primary parser and mark regions to be fontified.
+WINDOW is non-nil when this is called for redisplay.  Then parse the
+same text as font-lock, which widens the buffer: a parser reparses
+whenever the narrowing changes."
   (unless (eq treesit--pre-redisplay-tick (buffer-chars-modified-tick))
     (when treesit-primary-parser
       ;; Force a reparse on the primary parser and update embedded
       ;; parser ranges in the changed ranges.
-      (let ((affected-ranges (treesit-parser-changed-regions
-                              treesit-primary-parser)))
-        (when affected-ranges
-          (treesit--font-lock-mark-ranges-to-fontify affected-ranges))))
+      (save-restriction
+        (when (and window (not font-lock-dont-widen))
+          (widen))
+        (let ((affected-ranges (treesit-parser-changed-regions
+                                treesit-primary-parser)))
+          (when affected-ranges
+            (treesit--font-lock-mark-ranges-to-fontify affected-ranges)))))
 
     (setq treesit--pre-redisplay-tick (buffer-chars-modified-tick))))
 
