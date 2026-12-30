@@ -203,6 +203,11 @@ You may want to include buffer names such as *Help*, *Apropos*,
   (winner-insert-if-new (selected-frame))
   (winner-remember))
 
+;; An `after-delete-frame-functions' function.
+(defun winner-forget-frame (frame)
+  (setq winner-ring-alist (assq-delete-all frame winner-ring-alist)
+        winner-currents (assq-delete-all frame winner-currents)))
+
 ;; Called by `winner-undo' before "undoing".
 (defun winner-save-conditionally ()
   (when (zerop (minibuffer-depth))
@@ -366,11 +371,13 @@ configuration history avoiding this problem."
         (add-hook 'window-configuration-change-hook 'winner-change-fun)
         (add-hook 'post-command-hook 'winner-save-old-configurations)
         (add-hook 'minibuffer-setup-hook 'winner-save-unconditionally)
+        (add-hook 'after-delete-frame-functions 'winner-forget-frame)
         (setq winner-modified-list (frame-list))
         (winner-save-old-configurations))
     (remove-hook 'window-configuration-change-hook 'winner-change-fun)
     (remove-hook 'post-command-hook 'winner-save-old-configurations)
-    (remove-hook 'minibuffer-setup-hook 'winner-save-unconditionally)))
+    (remove-hook 'minibuffer-setup-hook 'winner-save-unconditionally)
+    (remove-hook 'after-delete-frame-functions 'winner-forget-frame)))
 
 ;; Inspired by undo (simple.el)
 
