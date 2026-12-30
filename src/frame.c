@@ -2904,7 +2904,10 @@ delete_frame (Lisp_Object frame, Lisp_Object force)
   /* Free glyphs.
      This function must be called before the window tree of the
      frame is deleted because windows contain dynamically allocated
-     memory. */
+     memory.
+     Handle no events until the frame is dead: a callback of its tool
+     bar or menu bar could allocate them again.  */
+  block_input ();
   free_glyphs (f);
 
 #ifdef HAVE_WINDOW_SYSTEM
@@ -2963,7 +2966,6 @@ delete_frame (Lisp_Object frame, Lisp_Object force)
 #endif
   {
     struct terminal *terminal;
-    block_input ();
     if (FRAME_TERMINAL (f)->delete_frame_hook)
       (*FRAME_TERMINAL (f)->delete_frame_hook) (f);
     terminal = FRAME_TERMINAL (f);
