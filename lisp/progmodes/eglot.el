@@ -4681,9 +4681,19 @@ not watching some directories" eglot-max-file-watches)
                ;; registration (bug#81363).  Return nil to stop caller.
                ((at-limit-p) nil)
                (t
-                (push (file-notify-add-watch subdir '(change) #'handle-event)
-                      (gethash id (eglot--file-watches server)))
-                (cl-incf watch-count)))))
+                (condition-case err
+                    (progn
+                      (push (file-notify-add-watch
+                             subdir '(change) #'handle-event)
+                            (gethash id (eglot--file-watches server)))
+                      (cl-incf watch-count))
+                  ;; The system has a limit too.
+                  (file-notify-error
+                   (eglot--warn "%s, not watching some directories"
+                                (error-message-string err))
+                   nil)
+                  ;; SUBDIR has a file that Emacs may not look at.
+                  (file-error t))))))
     (let ((subdirs (cond ((at-limit-p) nil) ; skip costly scan (bug#81363)
                          ((or (null dir) in-root) (subdirs-using-project))
                          (t (condition-case _ (subdirs-using-find)

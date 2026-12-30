@@ -1970,6 +1970,30 @@ Painting it takes less than five times as long as the first chunk."
           (should (string-suffix-p " STRASSE end" text)))))
     (cancel-timer eglot--change-idle-timer)))
 
+(ert-deftest eglot-test-watch-limit-of-system ()
+  "Keep the watches that work when the system allows no more."
+  (let ((watches (make-hash-table :test #'equal))
+        (count 0) warned)
+    (cl-letf (((symbol-function 'eglot--project) #'ignore)
+              ((symbol-function 'eglot--file-watches)
+               (lambda (_) watches))
+              ((symbol-function 'project-files)
+               (lambda (&rest _) (list "/a/x" "/b/x" "/c/x" "/d/x")))
+              ((symbol-function 'file-readable-p) #'always)
+              ((symbol-function 'eglot--trampish-p) #'ignore)
+              ((symbol-function 'eglot--warn)
+               (lambda (&rest _) (setq warned t)))
+              ((symbol-function 'file-notify-add-watch)
+               (lambda (dir &rest _)
+                 (when (= (cl-incf count) 2)
+                   (signal 'permission-denied (list "Opening" dir)))
+                 (when (> count 3)
+                   (signal 'file-notify-error '("No descriptor left")))
+                 dir)))
+      (eglot--watch-globs nil "id" nil nil t))
+    (should warned)
+    (should (equal (gethash "id" watches) '("/c/" "/a/")))))
+
 (provide 'eglot-tests)
 
 ;; Local Variables:
