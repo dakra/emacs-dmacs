@@ -21850,7 +21850,8 @@ redisplay_window (Lisp_Object window, bool just_this_one_p)
 	  if (row->mode_line_p)
 	    ++row;
 	}
-      set_cursor_from_row (w, row, matrix, 0, 0, 0, 0);
+      if (row < matrix->rows + matrix->nrows)
+	set_cursor_from_row (w, row, matrix, 0, 0, 0, 0);
     }
 
   if (!cursor_row_fully_visible_p (w, false, false, false))
@@ -23122,6 +23123,9 @@ row_containing_pos (struct window *w, ptrdiff_t charpos,
 	}
       else if (best_row && !row->continued_p)
 	return best_row;
+      /* On a terminal, this can be the last row of the matrix.  */
+      if (MATRIX_ROW_BOTTOM_Y (row) >= last_y)
+	return NULL;
       ++row;
     }
 }
