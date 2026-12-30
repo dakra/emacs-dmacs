@@ -31,6 +31,12 @@ along with GNU Emacs.  If not, see <https://www.gnu.org/licenses/>.  */
 
 INLINE_HEADER_BEGIN
 
+/* Whether make-network-process with :nowait looks up names in the
+   background: with getaddrinfo_a, or with a thread where it is missing.  */
+#if defined HAVE_GETADDRINFO_A || defined DARWIN_OS
+# define USE_ASYNC_DNS
+#endif
+
 /* Bound on number of file descriptors opened on behalf of a process,
    that need to be closed.  */
 
@@ -191,7 +197,7 @@ struct Lisp_Process
     /* The socket type. */
     int socktype;
 
-#ifdef HAVE_GETADDRINFO_A
+#ifdef USE_ASYNC_DNS
     /* Whether the socket is waiting for response from an asynchronous
        DNS call. */
     struct gaicb *dns_request;
