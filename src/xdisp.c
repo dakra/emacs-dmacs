@@ -13514,6 +13514,7 @@ display_echo_area_1 (void *a1, Lisp_Object a2)
   /* Do this before displaying, so that we have a large enough glyph
      matrix for the display.  If we can't get enough space for the
      whole text, display the last N lines.  That works by setting w->start.  */
+  void *itdata = bidi_shelve_cache ();
   bool window_height_changed_p = resize_mini_window (w, false);
 
   /* Use the starting position chosen by resize_mini_window.  */
@@ -13522,7 +13523,6 @@ display_echo_area_1 (void *a1, Lisp_Object a2)
   /* Display.  */
   clear_glyph_matrix (w->desired_matrix);
   XSETWINDOW (window, w);
-  void *itdata = bidi_shelve_cache ();
   try_window (window, start, 0);
   bidi_unshelve_cache (itdata, false);
 
@@ -19649,8 +19649,11 @@ run_window_scroll_functions (Lisp_Object window, struct text_pos startp)
 
   if (!NILP (Vwindow_scroll_functions))
     {
+      /* The functions can run other iterators.  */
+      void *itdata = bidi_shelve_cache ();
       safe_run_hooks_2
 	(Qwindow_scroll_functions, window, make_fixnum (CHARPOS (startp)));
+      bidi_unshelve_cache (itdata, false);
       SET_TEXT_POS_FROM_MARKER (startp, w->start);
       /* In case the hook functions switch buffers.  */
       set_buffer_internal (XBUFFER (w->contents));
