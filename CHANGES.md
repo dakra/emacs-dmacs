@@ -165,7 +165,7 @@ branch `dmacs`.
   player mpv is optional: Emacs looks for it when the first video is
   opened.  On macOS the player says why it cannot play a file.
 - **Add a Nix flake**: `nix run github:dakra/emacs-dmacs` builds and starts
-  Emacs, and NixOS can install it, see [README.md](README.md#nix).
+  Emacs, and NixOS can install it, see [INSTALL.md](INSTALL.md#nix).
 
 ## Speed
 
@@ -1032,3 +1032,8 @@ branch `dmacs`.
   and sections on the popup of the minibuffer and on indent guides.  `C-h n`
   lists the new features.  GitHub Pages has the manuals of the branch
   [online](https://dakra.github.io/emacs-dmacs/).
+- **Add a guide for users of GNU Emacs and of packages**:
+  [GUIDE.md](GUIDE.md) says what is different at the first start and how to
+  turn it off, and has the settings for those who come from a package such as
+  `multiple-cursors` or `indent-bars`.  The instructions to install Emacs are
+  in [INSTALL.md](INSTALL.md).
