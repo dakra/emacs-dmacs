@@ -609,6 +609,10 @@ pgtk_free_frame_resources (struct frame *f)
       FRAME_X_OUTPUT (f)->atimer_visible_bell = NULL;
     }
 
+  pgtk_cr_destroy_frame_context (f);
+  if (FRAME_CR_ACTIVE_CONTEXT (f) != NULL)
+    cairo_destroy (FRAME_CR_ACTIVE_CONTEXT (f));
+
   xfree (f->output_data.pgtk);
   f->output_data.pgtk = NULL;
 
