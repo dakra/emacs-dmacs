@@ -531,7 +531,7 @@ See Bug#30460."
 (ert-deftest process-tests-nowait-failure ()
   "Check that the sentinel is called when a :nowait connection fails early.
 (Bug#78920)"
-  (skip-unless (eq system-type 'gnu/linux))
+  (skip-unless (memq system-type '(darwin gnu/linux)))
   ;; The lookup fails for the first name, and `connect' at once for the
   ;; second.
   (dolist (host '("emacs.invalid" "255.255.255.255"))
@@ -559,6 +559,16 @@ See Bug#30460."
     (unwind-protect
         (should (eq (process-status proc) 'open))
       (delete-process proc))))
+
+(ert-deftest process-tests-nowait-lookup-does-not-block ()
+  "Check that a slow lookup of a :nowait connection does not block Emacs."
+  (skip-unless (eq system-type 'darwin))
+  ;; macOS waits some seconds for an answer to a name in .local.
+  (let ((start (float-time)))
+    (delete-process (make-network-process
+                     :name "test" :host "emacs-no-such-host.local"
+                     :service 80 :nowait t))
+    (should (< (- (float-time) start) 1))))
 
 (ert-deftest process-tests-check-bug-74907 ()
   "Check that the result of `network-interface-list' is well-formed.

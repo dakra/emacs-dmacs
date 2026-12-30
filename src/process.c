@@ -135,7 +135,7 @@ static struct rlimit nofile_limit;
 #endif
 #endif
 
-#if defined HAVE_GETADDRINFO_A || defined HAVE_GNUTLS
+#if defined USE_ASYNC_DNS || defined HAVE_GNUTLS
 /* This is 0.1s in nanoseconds. */
 #define ASYNC_RETRY_NSEC 100000000
 #endif
@@ -1038,18 +1038,143 @@ update_processes_for_thread_death (Lisp_Object dying_thread)
     }
 }
 
-#ifdef HAVE_GETADDRINFO_A
+#ifdef USE_ASYNC_DNS
+
+# ifndef HAVE_GETADDRINFO_A
+/* The part of the interface of getaddrinfo_a that is needed here, for a
+   lookup in a thread.  */
+
+enum { EAI_INPROGRESS = -100 };
+
+struct gaicb
+{
+  const char *ar_name;
+  const char *ar_service;
+  const struct addrinfo *ar_request;
+  struct addrinfo *ar_result;
+
+  /* The value of getaddrinfo, or EAI_INPROGRESS.  */
+  int error;
+  /* True if the thread has to free the request.  */
+  bool abandoned;
+};
+# endif
+
+static void
+free_gaicb (struct gaicb *req)
+{
+  if (req->ar_result)
+    freeaddrinfo (req->ar_result);
+  xfree (req);
+}
+
 static void
 free_dns_request (Lisp_Object proc)
 {
   struct Lisp_Process *p = XPROCESS (proc);
 
-  if (p->dns_request->ar_result)
-    freeaddrinfo (p->dns_request->ar_result);
-  xfree (p->dns_request);
+  free_gaicb (p->dns_request);
   p->dns_request = NULL;
 }
-#endif
+
+# ifndef HAVE_GETADDRINFO_A
+
+/* Protects the members 'error' and 'abandoned' of all requests.  */
+static pthread_mutex_t dns_mutex = PTHREAD_MUTEX_INITIALIZER;
+
+/* A thread writes to this pipe when its lookup is finished, to wake up
+   wait_reading_process_output.  */
+static int dns_pipe[2] = { -1, -1 };
+
+static void
+drain_dns_pipe (int fd, void *data)
+{
+  char buf[64];
+  while (read (fd, buf, sizeof buf) > 0)
+    continue;
+}
+
+static void *
+dns_thread (void *arg)
+{
+  struct gaicb *req = arg;
+  struct addrinfo *res;
+  int error = getaddrinfo (req->ar_name, req->ar_service,
+			   req->ar_request, &res);
+
+  pthread_mutex_lock (&dns_mutex);
+  if (error == 0)
+    req->ar_result = res;
+  req->error = error;
+  bool abandoned = req->abandoned;
+  pthread_mutex_unlock (&dns_mutex);
+
+  /* If not abandoned, the request belongs to the main thread now.  */
+  if (abandoned)
+    free_gaicb (req);
+  else
+    write (dns_pipe[1], "", 1);
+  return NULL;
+}
+
+/* Look up the name of REQ in a thread.  Return 0 if successful, an
+   error number otherwise.  */
+static int
+start_dns_thread (struct gaicb *req)
+{
+  if (dns_pipe[0] < 0)
+    {
+      if (inrange_pipe (dns_pipe) < 0)
+	return errno;
+      fcntl (dns_pipe[0], F_SETFL, O_NONBLOCK);
+      fcntl (dns_pipe[1], F_SETFL, O_NONBLOCK);
+      add_non_keyboard_read_fd (dns_pipe[0], drain_dns_pipe, NULL);
+    }
+
+  req->error = EAI_INPROGRESS;
+  req->abandoned = false;
+
+  /* Signals are for the main thread.  */
+  sigset_t blocked, old;
+  sigfillset (&blocked);
+  pthread_sigmask (SIG_SETMASK, &blocked, &old);
+  pthread_t thread;
+  int error = pthread_create (&thread, NULL, dns_thread, req);
+  pthread_sigmask (SIG_SETMASK, &old, NULL);
+  if (error == 0)
+    pthread_detach (thread);
+  return error;
+}
+
+static int
+gai_error (struct gaicb *req)
+{
+  pthread_mutex_lock (&dns_mutex);
+  int error = req->error;
+  pthread_mutex_unlock (&dns_mutex);
+  return error;
+}
+
+/* Forget the request of PROC.  A lookup cannot be interrupted, so if it
+   is still running, its thread frees the request.  */
+static void
+abandon_dns_request (Lisp_Object proc)
+{
+  struct Lisp_Process *p = XPROCESS (proc);
+
+  pthread_mutex_lock (&dns_mutex);
+  bool running = p->dns_request->error == EAI_INPROGRESS;
+  p->dns_request->abandoned = running;
+  pthread_mutex_unlock (&dns_mutex);
+
+  if (running)
+    p->dns_request = NULL;
+  else
+    free_dns_request (proc);
+}
+
+# endif /* !HAVE_GETADDRINFO_A */
+#endif /* USE_ASYNC_DNS */
 
 
 DEFUN ("processp", Fprocessp, Sprocessp, 1, 1, 0,
@@ -1169,6 +1294,9 @@ Interactively, it will kill the current buffer's process.  */)
       if (canceled)
 	free_dns_request (process);
     }
+#elif defined USE_ASYNC_DNS
+  if (p->dns_request)
+    abandon_dns_request (process);
 #endif
 
   p->raw_status_new = 0;
@@ -4033,7 +4161,7 @@ usage: (make-network-process &rest ARGS)  */)
   int socktype;
   int family = -1;
   enum { any_protocol = 0 };
-#ifdef HAVE_GETADDRINFO_A
+#ifdef USE_ASYNC_DNS
   struct gaicb *dns_request = NULL;
 #endif
   specpdl_ref count = SPECPDL_INDEX ();
@@ -4205,7 +4333,7 @@ usage: (make-network-process &rest ARGS)  */)
 	  portstringlen = SBYTES (service);
 	}
 
-#ifdef HAVE_GETADDRINFO_A
+#ifdef USE_ASYNC_DNS
       if (nowait && socktype != SOCK_DGRAM)
 	{
 	  ptrdiff_t hostlen = SBYTES (host);
@@ -4227,14 +4355,18 @@ usage: (make-network-process &rest ARGS)  */)
 	  strcpy (req->str, SSDATA (host));
 	  strcpy (req->str + hostlen + 1, portstring);
 
+# ifdef HAVE_GETADDRINFO_A
 	  int ret = getaddrinfo_a (GAI_NOWAIT, &dns_request, 1, NULL);
+# else
+	  int ret = start_dns_thread (dns_request);
+# endif
 	  if (ret)
 	    error ("%s/%s getaddrinfo_a error %d",
 		   SSDATA (host), portstring, ret);
 
 	  goto open_socket;
 	}
-#endif /* HAVE_GETADDRINFO_A */
+#endif /* USE_ASYNC_DNS */
     }
 
   /* If we have a host, use getaddrinfo to resolve both host and service.
@@ -4331,7 +4463,7 @@ usage: (make-network-process &rest ARGS)  */)
   eassert (! p->is_server);
   p->port = port;
   p->socktype = socktype;
-#ifdef HAVE_GETADDRINFO_A
+#ifdef USE_ASYNC_DNS
   eassert (! p->dns_request);
 #endif
 #ifdef HAVE_GNUTLS
@@ -4352,7 +4484,7 @@ usage: (make-network-process &rest ARGS)  */)
     p->is_non_blocking_client = true;
 
   bool postpone_connection = false;
-#ifdef HAVE_GETADDRINFO_A
+#ifdef USE_ASYNC_DNS
   /* With async address resolution, the list of addresses is empty, so
      postpone connecting to the server. */
   if (!p->is_server && NILP (addrinfos))
@@ -5238,7 +5370,7 @@ continue_connecting (Lisp_Object proc, Lisp_Object addrinfos)
     p->tick = ++process_tick;
 }
 
-#ifdef HAVE_GETADDRINFO_A
+#ifdef USE_ASYNC_DNS
 static Lisp_Object
 check_for_dns (Lisp_Object proc)
 {
@@ -5285,7 +5417,7 @@ check_for_dns (Lisp_Object proc)
   return addrinfos;
 }
 
-#endif /* HAVE_GETADDRINFO_A */
+#endif /* USE_ASYNC_DNS */
 
 static void
 wait_for_socket_fds (Lisp_Object process, char const *name)
@@ -5412,7 +5544,7 @@ wait_reading_process_output (intmax_t time_limit, int nsecs, int read_kbd,
   enum { MINIMUM = -1, TIMEOUT, FOREVER } wait;
   int got_some_output = -1;
   uintmax_t prev_wait_proc_nbytes_read = wait_proc ? wait_proc->nbytes_read : 0;
-#if defined HAVE_GETADDRINFO_A || defined HAVE_GNUTLS
+#if defined USE_ASYNC_DNS || defined HAVE_GNUTLS
   bool retry_for_async;
 #endif
   specpdl_ref count = SPECPDL_INDEX ();
@@ -5468,7 +5600,7 @@ wait_reading_process_output (intmax_t time_limit, int nsecs, int read_kbd,
 
       eassert (max_desc < FD_SETSIZE);
 
-#if defined HAVE_GETADDRINFO_A || defined HAVE_GNUTLS
+#if defined USE_ASYNC_DNS || defined HAVE_GNUTLS
       {
 	Lisp_Object process_list_head, aproc;
 	struct Lisp_Process *p;
@@ -5483,7 +5615,7 @@ wait_reading_process_output (intmax_t time_limit, int nsecs, int read_kbd,
 	       handshakes to proceed when not waiting on only a single
 	       process (Bug#82133).  */
 	      {
-#ifdef HAVE_GETADDRINFO_A
+#ifdef USE_ASYNC_DNS
 		/* Check for pending DNS requests. */
 		if (p->dns_request)
 		  {
@@ -5527,7 +5659,7 @@ wait_reading_process_output (intmax_t time_limit, int nsecs, int read_kbd,
 	      }
 	  }
       }
-#endif /* GETADDRINFO_A or GNUTLS */
+#endif /* ASYNC_DNS or GNUTLS */
 
       /* Compute time from now till when time limit is up.  */
       /* Exit if already run out.  */
@@ -5605,6 +5737,10 @@ wait_reading_process_output (intmax_t time_limit, int nsecs, int read_kbd,
 	  eassert (fd < FD_SETSIZE);
 	  if (0 <= fd)
 	    FD_CLR (fd, &Atemp);
+#if defined USE_ASYNC_DNS && !defined HAVE_GETADDRINFO_A
+	  if (0 <= dns_pipe[0])
+	    FD_CLR (dns_pipe[0], &Atemp);
+#endif
 
 	  timeout = make_timespec (0, 0);
 	  if ((thread_select (pselect, max_desc + 1,
@@ -5801,7 +5937,7 @@ wait_reading_process_output (intmax_t time_limit, int nsecs, int read_kbd,
 	  else
 	    got_output_end_time = invalid_timespec ();
 
-#if defined HAVE_GETADDRINFO_A || defined HAVE_GNUTLS
+#if defined USE_ASYNC_DNS || defined HAVE_GNUTLS
 	  if (retry_for_async
 	      && (timeout.tv_sec > 0 || timeout.tv_nsec > ASYNC_RETRY_NSEC))
 	    {
