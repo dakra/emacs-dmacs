@@ -24,6 +24,7 @@ along with GNU Emacs.  If not, see <https://www.gnu.org/licenses/>.  */
 #include <binary-io.h>
 
 #include "lisp.h"
+#include "blockinput.h"
 #include "character.h"
 #include "buffer.h"
 #include "keyboard.h"
@@ -154,6 +155,11 @@ zip_minibuffer_stacks (Lisp_Object dest_window, Lisp_Object source_window)
   Lisp_Object acc;
   Lisp_Object d_ent;	/* Entry from dw->prev_buffers */
 
+  /* Both windows share a list of buffers for a while.  Pending events,
+     which 'set_window_buffer' can handle, can select a frame and so move
+     the minibuffers again.  */
+  block_input ();
+
   if (!live_minibuffer_p (dw->contents)
       && NILP (dw->prev_buffers))
     {
@@ -163,6 +169,7 @@ zip_minibuffer_stacks (Lisp_Object dest_window, Lisp_Object source_window)
       wset_prev_buffers (dw, sw->prev_buffers);
       set_window_buffer (source_window, nth_minibuffer (0), 0, 0);
       wset_prev_buffers (sw, Qnil);
+      unblock_input ();
       return;
     }
 
@@ -183,6 +190,7 @@ zip_minibuffer_stacks (Lisp_Object dest_window, Lisp_Object source_window)
   wset_prev_buffers (dw, acc);
   wset_prev_buffers (sw, Qnil);
   set_window_buffer (source_window, nth_minibuffer (0), 0, 0);
+  unblock_input ();
 }
 
 /* If `minibuffer_follows_selected_frame' is t, or we're about to
