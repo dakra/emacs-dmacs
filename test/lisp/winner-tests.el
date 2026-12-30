@@ -28,5 +28,18 @@
   (setopt winner-dont-bind-my-keys nil)
   (should (keymap-lookup winner-mode-map "C-c <left>")))
 
+(ert-deftest winner-tests-deleted-frame ()
+  "Winner mode keeps nothing of a frame that was deleted."
+  (let ((winner-mode nil) winner-ring-alist winner-currents)
+    (unwind-protect
+        (progn
+          (winner-mode 1)
+          (should (assq (selected-frame) winner-ring-alist))
+          (should (assq (selected-frame) winner-currents))
+          (run-hook-with-args 'after-delete-frame-functions (selected-frame))
+          (should-not winner-ring-alist)
+          (should-not winner-currents))
+      (winner-mode -1))))
+
 (provide 'winner-tests)
 ;;; winner-tests.el ends here
