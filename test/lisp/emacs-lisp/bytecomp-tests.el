@@ -2409,6 +2409,16 @@ emacs-test-TEMP:1:1: Warning: file has no `lexical-binding' directive on its fir
 emacs-test-TEMP:1:7: Warning: assignment to free variable `y'
 ")))
 
+(ert-deftest bytecomp--safety-of-one-file ()
+  "Test that `cl-declaim' in one file does not change the next one."
+  (let ((byte-compile-delete-errors nil))
+    (bytecomp-tests--log-from-compilation
+     ";;; -*-lexical-binding:t-*-
+\(eval-when-compile (require 'cl-lib))
+\(cl-declaim (optimize (safety 0)))
+")
+    (should-not byte-compile-delete-errors)))
+
 (ert-deftest byte-compile-file/no-byte-compile-dir-locals ()
   (let* ((src-file (ert-resource-file ".dir-locals.el"))
          (dest-file (make-temp-file "bytecomp-tests-" nil ".elc"))
