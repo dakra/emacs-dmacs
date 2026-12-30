@@ -915,7 +915,8 @@ See `sh-feature'.")
            ;; parse backward recursively.
            (?\( (eq ?\( (char-before)))
            ((or ?\{ ?\[) (eq ?\$ (char-before))))
-         (sh--inside-noncommand-expression (1- (point))))))))
+         (unless (bobp)
+           (sh--inside-noncommand-expression (1- (point)))))))))
 
 (defun sh-font-lock-open-heredoc (start string eol)
   "Determine the syntax of the \\n after a <<EOF.
