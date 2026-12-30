@@ -90,6 +90,14 @@
   (should-not (test-sh-back "foo;bar"))
   (should (test-sh-back "foo#zot")))
 
+(ert-deftest sh-script-test-heredoc-in-paren-at-start ()
+  (with-temp-buffer
+    (insert "(cat <<EOF\ntext\nEOF\n)\n")
+    (shell-script-mode)
+    (font-lock-ensure)
+    (search-backward "text")
+    (should (eq (get-text-property (point) 'face) 'sh-heredoc))))
+
 (ert-deftest sh-script-test-do-fontification ()
   "Test that \"do\" gets fontified correctly, even with no \";\"."
   (with-temp-buffer
