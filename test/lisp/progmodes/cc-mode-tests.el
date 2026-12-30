@@ -133,4 +133,14 @@
     (should before-change-functions)
     (should (equal (get-text-property 25 'c-fl-syn-tab) '(15)))))
 
+(ert-deftest cc-mode-tests-paren-in-include ()
+  "Test a parenthesis that is inserted between the < and > of an include."
+  (with-temp-buffer
+    (insert "#include <stdio.h>\n")
+    (c-mode)
+    (font-lock-ensure)
+    (search-backward ".h")
+    (insert "(")
+    (should after-change-functions)))
+
 ;;; cc-mode-tests.el ends here
