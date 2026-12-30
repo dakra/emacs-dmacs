@@ -1863,8 +1863,8 @@ treesit_sync_ranges (Lisp_Object parser)
 	  XSETCAR (range, make_fixnum (BUF_BEGV (buffer)));
 	if (end > BUF_ZV (buffer))
 	  XSETCDR (range, make_fixnum (BUF_ZV (buffer)));
+	prev_cons = lisp_ranges;
       }
-    prev_cons = lisp_ranges;
   }
 
   /* We are in a weird situation here: none of the previous ranges

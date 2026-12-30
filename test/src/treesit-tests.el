@@ -871,6 +871,17 @@ BODY is the test body."
                       t)
                      "[3, 4]")))))
 
+(ert-deftest treesit-narrow-between-ranges ()
+  "The narrowed region is between two ranges of a parser."
+  (skip-unless (treesit-language-available-p 'json))
+  (with-temp-buffer
+    (insert "[1, 2]\n[3, 4]\n[5, 6]\n")
+    (let ((parser (treesit-parser-create 'json)))
+      (treesit-parser-set-included-ranges parser '((1 . 7) (15 . 21)))
+      (treesit-parser-root-node parser)
+      (narrow-to-region 8 14)
+      (should (equal (treesit-parser-included-ranges parser) '((8 . 8)))))))
+
 (ert-deftest treesit-narrow-changed-regions ()
   "Changed regions are in the narrowed region if no range of the parser is."
   (skip-unless (treesit-language-available-p 'json))
