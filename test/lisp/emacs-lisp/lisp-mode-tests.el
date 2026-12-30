@@ -227,6 +227,27 @@ Test indentation in emacs-lisp-mode\"
       (indent-region (point-min) (point-max))
       (should (equal (buffer-string) correct)))))
 
+(ert-deftest lisp-indent-region-below-unbalanced-parens ()
+  "Test code below closing parentheses without an opening one."
+  (dolist (parens '("" ")" "))" ")))"))
+    (dolist (function (list (lambda () (indent-region (point) (point-max)))
+                            #'indent-sexp
+                            (lambda ()
+                              (while (not (eobp))
+                                (indent-for-tab-command)
+                                (forward-line)))))
+      (with-temp-buffer
+        (emacs-lisp-mode)
+        (insert parens "\n(let ((x 1))\nx\n(when x\nx))\n")
+        (let ((indent-tabs-mode nil))
+          (dolist (start '("(when" "(let"))
+            (search-backward start)
+            (goto-char (pos-bol))
+            (funcall function)))
+        (should (equal (buffer-string)
+                       (concat parens "\n(let ((x 1))\n  x\n"
+                               "  (when x\n    x))\n")))))))
+
 (ert-deftest lisp-indent-region-open-paren ()
   (with-temp-buffer
     (insert "\

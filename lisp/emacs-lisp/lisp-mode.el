@@ -941,10 +941,16 @@ complete sexp in the innermost containing list at position
 2 (counting from 0).  This is important for Lisp indentation."
   (unless pos (setq pos (point)))
   (let ((pss (syntax-ppss pos)))
-    (if (and (not (nth 2 pss)) (nth 9 pss))
-        (let ((sexp-start (car (last (nth 9 pss)))))
-          (parse-partial-sexp sexp-start pos nil nil (syntax-ppss sexp-start)))
-      pss)))
+    (when (and (not (nth 2 pss)) (nth 9 pss))
+      (let ((sexp-start (car (last (nth 9 pss)))))
+        (setq pss (parse-partial-sexp sexp-start pos nil nil
+                                      (syntax-ppss sexp-start)))))
+    ;; The depth is too low, or negative, below closing parentheses
+    ;; without an opening one.
+    (let ((open (length (nth 9 pss))))
+      (if (< (car pss) open)
+          (cons open (cdr pss))
+        pss))))
 
 (cl-defstruct (lisp-indent-state
                (:constructor nil)
