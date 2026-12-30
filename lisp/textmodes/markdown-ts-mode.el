@@ -3437,7 +3437,7 @@ ARGS are captured by `markdown-ts--maybe-run-command-in-code-block'."
               ;; This helps maintain discrete command actions.
               (undo-boundary)
               ;; Make sure the originating region is refontified.
-              (font-lock-flush beg end))))
+              (font-lock-flush beg (min end (1+ (buffer-size)))))))
         ;; Record the original command.
         (setq this-command command)))))
 
