@@ -1810,6 +1810,24 @@ the file watch."
 (file-notify--deftest-remote file-notify-test13-unmount
   "Check `file-notify-test13-unmount' for remote files.")
 
+(ert-deftest file-notify-test14-no-descriptor-leak ()
+  "Check that a directory that can't be watched uses no file descriptor."
+  (skip-unless (eq file-notify--library 'kqueue))
+  (skip-unless (not (zerop (user-uid))))
+  (let ((good (make-temp-file "file-notify" t))
+        (bad (make-temp-file "file-notify" t)))
+    (unwind-protect
+        (progn
+          (write-region "" nil (expand-file-name "file" bad) nil 'silent)
+          (set-file-modes bad #o400)
+          (dotimes (_ 1100)
+            (should-error (file-notify-add-watch bad '(change) #'ignore)))
+          (file-notify-rm-watch
+           (file-notify-add-watch good '(change) #'ignore)))
+      (set-file-modes bad #o700)
+      (delete-directory good t)
+      (delete-directory bad t))))
+
 (defun file-notify-test-all (&optional interactive)
   "Run all tests for \\[file-notify]."
   (interactive "p")
