@@ -856,6 +856,21 @@ BODY is the test body."
         (treesit--pre-redisplay (selected-window)))
       (should (treesit-node-check node 'outdated)))))
 
+(ert-deftest treesit-narrow-set-ranges ()
+  "Ranges set in a narrowed buffer that is widened before the first parse."
+  (skip-unless (treesit-language-available-p 'json))
+  (with-temp-buffer
+    (insert "[1, 2]\n[3, 4]\n[5, 6]\n")
+    (let ((parser (treesit-parser-create 'json)))
+      (narrow-to-region 6 15)
+      (treesit-parser-set-included-ranges parser '((8 . 14)))
+      (widen)
+      (should (equal (treesit-node-text
+                      (treesit-node-child (treesit-parser-root-node parser)
+                                          0 t)
+                      t)
+                     "[3, 4]")))))
+
 (ert-deftest treesit-narrow-changed-regions ()
   "Changed regions are in the narrowed region if no range of the parser is."
   (skip-unless (treesit-language-available-p 'json))
