@@ -396,14 +396,6 @@ only when the upper directory of the renamed file is watched.  */)
 #endif /* HAVE_GETRLIMIT  */
     maxfd = 256;
 
-  /* We assume 50 file descriptors are sufficient for the rest of Emacs.  */
-  ptrdiff_t watch_list_len = list_length (watch_list);
-  if (maxfd - 50 < watch_list_len)
-    xsignal2
-      (Qfile_notify_error,
-       build_string ("File watching not possible, no file descriptor left"),
-       make_fixnum (watch_list_len));
-
   if (kqueuefd < 0)
     {
       /* Create kqueue descriptor.  */
@@ -416,6 +408,11 @@ only when the upper directory of the renamed file is watched.  */)
 
       watch_list = Qnil;
     }
+
+  /* Do this before opening the file, because it can signal an error.  */
+  dir_list = (NILP (Ffile_directory_p (file)) ? Qnil
+	      : directory_files_internal (file, Qnil, Qnil, Qnil, true, Qnil,
+					  Qnil));
 
   /* Open file.  */
   Lisp_Object encoded_file = ENCODE_FILE (file);
@@ -433,6 +430,17 @@ only when the upper directory of the renamed file is watched.  */)
   fd = emacs_open (SSDATA (encoded_file), oflags, 0);
   if (fd == -1)
     report_file_error ("File cannot be opened", file);
+
+  /* We assume 50 file descriptors are sufficient for the rest of Emacs.
+     FD is the lowest one that was free.  */
+  if (maxfd - 50 <= fd)
+    {
+      emacs_close (fd);
+      xsignal2
+	(Qfile_notify_error,
+	 build_string ("File watching not possible, no file descriptor left"),
+	 make_fixnum (list_length (watch_list)));
+    }
 
   /* Assemble filter flags  */
   if (! NILP (Fmember (Qdelete, flags))) fflags |= NOTE_DELETE;
@@ -462,11 +470,7 @@ only when the upper directory of the renamed file is watched.  */)
   if (NILP (Ffile_directory_p (file)))
     watch_object = list4 (watch_descriptor, file, flags, callback);
   else
-    {
-      dir_list = directory_files_internal (file, Qnil, Qnil, Qnil, true, Qnil,
-					   Qnil);
-      watch_object = list5 (watch_descriptor, file, flags, callback, dir_list);
-    }
+    watch_object = list5 (watch_descriptor, file, flags, callback, dir_list);
   watch_list = Fcons (watch_object, watch_list);
 
   return watch_descriptor;
