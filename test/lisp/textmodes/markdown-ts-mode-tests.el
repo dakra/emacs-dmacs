@@ -238,6 +238,35 @@ amounts like $5 use it too."
                      (cons (car case)
                            (get-text-property (1- (point)) 'face)))))))
 
+(ert-deftest markdown-ts-mode-test-narrowed-code-block ()
+  "A code block stays one when the buffer is narrowed to a part of it."
+  (skip-unless (and (treesit-ready-p 'markdown t)
+                    (treesit-ready-p 'markdown-inline t)))
+  (ert-with-test-buffer ()
+    (insert "# Heading\n\n```none\none\ntwo\n```\n")
+    (markdown-ts-mode)
+    (font-lock-ensure)
+    (dolist (text '("two" "one\ntwo\n"))
+      (search-backward text)
+      (narrow-to-region (point) (+ (point) (length text)))
+      (markdown-ts--host-ranges-notifier
+       (list (cons (point-min) (point-max))) nil)
+      (should (markdown-ts-at-code-block-p))
+      (widen)
+      (goto-char (point-max)))
+    (dolist (case '((2 . "tw\no") (3 . "two\n")))
+      (search-backward "two")
+      (save-restriction
+        (narrow-to-region (point) (+ (point) 3))
+        (goto-char (+ (point-min) (car case)))
+        (markdown-ts--run-command-in-code-block 'fundamental-mode #'newline)
+        (should (equal (buffer-string) (cdr case)))
+        (should (= (point) (+ (point-min) (car case) 1)))
+        (delete-char -1))
+      (goto-char (point-max)))
+    (should (equal (buffer-string)
+                   "# Heading\n\n```none\none\ntwo\n```\n"))))
+
 (ert-deftest markdown-ts-mode-test-fill-paragraph ()
   "`fill-paragraph' respects lists, block quotes, code blocks and tables."
   (skip-unless (and (treesit-ready-p 'markdown t)

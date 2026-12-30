@@ -1747,12 +1747,15 @@ the markdown parse tree changed.  For each `markdown-ts-code-block'
 overlay intersecting a changed range, verify that a containing
 `fenced_code_block' node still exists in the host tree.  If not,
 the fences were deleted, so delete the overlay to avoid running
-commands in a stale block context."
+commands in a stale block context.  In a narrowed buffer, the tree has
+the opening fence only of blocks that start inside of the region."
   (dolist (range ranges)
     (let ((beg (car range))
           (end (cdr range)))
       (dolist (ov (overlays-in beg end))
-        (when (overlay-get ov 'markdown-ts-code-block)
+        (when (and (overlay-get ov 'markdown-ts-code-block)
+                   (or (not (buffer-narrowed-p))
+                       (> (overlay-start ov) (point-min))))
           (let* ((ov-start (overlay-start ov))
                  (node (and ov-start
                             (treesit-node-at ov-start 'markdown))))
@@ -3354,11 +3357,15 @@ ARGS are captured by `markdown-ts--maybe-run-command-in-code-block'."
                    (overlays-at (point))))
               (beg (overlay-start ov))
               (end (overlay-end ov))
-              (str (buffer-substring-no-properties beg end)))
+              ;; The block can start or end outside of a narrowed region.
+              (str (save-restriction
+                     (widen)
+                     (buffer-substring-no-properties beg end))))
     ;; Use a temp (or work) buffer because treesit currently confuses
     ;; nodes in an indirect buffer even if the indirect buffer is not
     ;; narrowed.
     (let* ((temp-deactivate-mark)
+           (orig-str str)
            (orig-point (point))
            (orig-mark (mark t))
            (orig-mark-active mark-active)
@@ -3407,7 +3414,22 @@ ARGS are captured by `markdown-ts--maybe-run-command-in-code-block'."
         (unless ignore-output
           (let ((work-buffer (current-buffer)))
             (with-current-buffer source-buffer
-              (replace-region-contents beg end work-buffer)
+              (let* ((visible-beg (max beg (point-min)))
+                     (visible-end (min end (point-max)))
+                     (before (- visible-beg beg))
+                     (after (- end visible-end)))
+                (if (and (<= (+ before after) (length str))
+                         (string-prefix-p (substring orig-str 0 before) str)
+                         (string-suffix-p
+                          (substring orig-str (- (length orig-str) after))
+                          str))
+                    (replace-region-contents
+                     visible-beg visible-end
+                     (vector work-buffer (1+ before)
+                             (- (1+ (length str)) after)))
+                  (save-restriction
+                    (widen)
+                    (replace-region-contents beg end work-buffer))))
               ;; Propagate mark deactivation to the source buffer.
               (setq deactivate-mark temp-deactivate-mark)
               ;; Move point if it moved in the temp buffer.
