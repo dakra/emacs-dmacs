@@ -3999,14 +3999,17 @@ consideration."
 The alist has the same form as `package-alist', namely a list
 of elements of the form (PKG . DESCS), but where DESCS is the `package-desc'
 object corresponding to the newer version."
-  (mapcar
-   (lambda (pkg-name)
-     (let* ((desc (package-get-descriptor pkg-name 'installed))
-            (pred (lambda (other)
-                    (version-list-< (package-desc-version desc)
-                                    (package-desc-version other)))))
-       (cons pkg-name (package-get-descriptor pkg-name 'archive pred))))
-   (package--upgradeable-packages)))
+  ;; This runs after each refresh, and `package--upgradeable-packages'
+  ;; refreshes the archives if their contents are unknown.
+  (when package-archive-contents
+    (mapcar
+     (lambda (pkg-name)
+       (let* ((desc (package-get-descriptor pkg-name 'installed))
+              (pred (lambda (other)
+                      (version-list-< (package-desc-version desc)
+                                      (package-desc-version other)))))
+         (cons pkg-name (package-get-descriptor pkg-name 'archive pred))))
+     (package--upgradeable-packages))))
 
 (defvar package-menu--mark-upgrades-pending nil
   "Whether mark-upgrades is waiting for a refresh to finish.")
