@@ -5693,7 +5693,8 @@ wait_reading_process_output (intmax_t time_limit, int nsecs, int read_kbd,
 	      else
 		break;
 	    }
-	  while (!detect_input_pending ());
+	  while (!detect_input_pending ()
+		 && !requeued_command_events_pending_p ());
 
 	  /* If there is unread keyboard input, also return.  */
 	  if (read_kbd != 0
@@ -8409,7 +8410,8 @@ wait_reading_process_output (intmax_t time_limit, int nsecs, int read_kbd,
 	      else
 		break;
 	    }
-	  while (!detect_input_pending ());
+	  while (!detect_input_pending ()
+		 && !requeued_command_events_pending_p ());
 
 	  /* If there is unread keyboard input, also return.  */
 	  if (read_kbd != 0
