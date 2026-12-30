@@ -5226,6 +5226,18 @@ server_accept_connection (Lisp_Object server, int channel)
   exec_sentinel (proc, concat3 (open_from, host_string, nl));
 }
 
+/* Connect PROC, which is still connecting, to one of ADDRINFOS.  Have the
+   sentinel called if that fails at once.  */
+static void
+continue_connecting (Lisp_Object proc, Lisp_Object addrinfos)
+{
+  struct Lisp_Process *p = XPROCESS (proc);
+
+  connect_network_socket (proc, addrinfos, Qnil);
+  if (EQ (CONSP (p->status) ? XCAR (p->status) : p->status, Qfailed))
+    p->tick = ++process_tick;
+}
+
 #ifdef HAVE_GETADDRINFO_A
 static Lisp_Object
 check_for_dns (Lisp_Object proc)
@@ -5260,6 +5272,8 @@ check_for_dns (Lisp_Object proc)
 			concat3 (build_string ("Name lookup of "),
 				 build_string (p->dns_request->ar_name),
 				 build_string (" failed")))));
+      /* Have the sentinel called.  */
+      p->tick = ++process_tick;
     }
 
   free_dns_request (proc);
@@ -5475,7 +5489,7 @@ wait_reading_process_output (intmax_t time_limit, int nsecs, int read_kbd,
 		  {
 		    Lisp_Object addrinfos = check_for_dns (aproc);
 		    if (!NILP (addrinfos) && !EQ (addrinfos, Qt))
-		      connect_network_socket (aproc, addrinfos, Qnil);
+		      continue_connecting (aproc, addrinfos);
 		    else
 		      retry_for_async = true;
 		  }
@@ -5505,6 +5519,7 @@ wait_reading_process_output (intmax_t time_limit, int nsecs, int read_kbd,
 			    deactivate_process (aproc);
 			    pset_status (p, list2 (Qfailed,
 						   build_string ("TLS negotiation failed")));
+			    p->tick = ++process_tick;
 			  }
 		      }
 		  }
@@ -6203,7 +6218,7 @@ wait_reading_process_output (intmax_t time_limit, int nsecs, int read_kbd,
 		    }
 		  deactivate_process (proc);
 		  if (!NILP (addrinfos))
-		    connect_network_socket (proc, addrinfos, Qnil);
+		    continue_connecting (proc, addrinfos);
 		}
 	      else
 		{

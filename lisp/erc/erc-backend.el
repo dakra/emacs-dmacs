@@ -736,11 +736,7 @@ the server buffer in any case."
      (format "Process exit status: %S" (process-exit-status process)))
     (pcase (process-exit-status process)
       (111
-       (erc-process-sentinel process "failed with code 111\n"))
-      (`(file-error . ,_)
-       (erc-process-sentinel process "failed with code -523\n"))
-      ((rx "tls" (+ nonl) "failed")
-       (erc-process-sentinel process "failed with code -525\n")))))
+       (erc-process-sentinel process "failed with code 111\n")))))
 
 (defvar erc--server-connect-dumb-ipv6-regexp
   ;; Not for validation (gives false positives).
