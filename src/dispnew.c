@@ -2433,7 +2433,9 @@ check_glyph_memory (void)
 {
   Lisp_Object tail, frame;
 
-  /* Free glyph memory for all frames.  */
+  /* Free glyph memory for all frames.  An event could allocate it
+     again.  */
+  block_input ();
   FOR_EACH_FRAME (tail, frame)
     free_glyphs (XFRAME (frame));
 
@@ -2442,6 +2444,7 @@ check_glyph_memory (void)
   eassert (glyph_matrix_count == 0);
   eassert (glyph_pool_count == 0);
 #endif
+  unblock_input ();
 }
 
 
