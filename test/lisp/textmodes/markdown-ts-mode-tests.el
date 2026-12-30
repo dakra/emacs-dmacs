@@ -267,6 +267,21 @@ amounts like $5 use it too."
     (should (equal (buffer-string)
                    "# Heading\n\n```none\none\ntwo\n```\n"))))
 
+(ert-deftest markdown-ts-mode-test-shorter-code-block ()
+  "A command can shorten a code block at the end of the buffer."
+  (skip-unless (and (treesit-ready-p 'markdown t)
+                    (treesit-ready-p 'markdown-inline t)))
+  (ert-with-test-buffer ()
+    (insert "```none\none\ntwo\nthree\n```\n")
+    (markdown-ts-mode)
+    (let ((noninteractive nil))
+      (font-lock-mode))
+    (font-lock-ensure)
+    (search-backward "one")
+    (markdown-ts--run-command-in-code-block
+     'fundamental-mode (lambda () (interactive) (delete-line) (delete-line)))
+    (should (equal (buffer-string) "```none\nthree\n```\n"))))
+
 (ert-deftest markdown-ts-mode-test-fill-paragraph ()
   "`fill-paragraph' respects lists, block quotes, code blocks and tables."
   (skip-unless (and (treesit-ready-p 'markdown t)
