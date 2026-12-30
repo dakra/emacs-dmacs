@@ -2091,6 +2091,10 @@ If a line renders a paren alone, after adding a char before it,
 the line will be re-indented automatically if needed."
   (when (and electric-indent-mode
              (eq (char-before) last-command-event)
+             ;; Computing the syntax can make a tree-sitter mode parse the
+             ;; buffer, so do it only for text that can be indented.
+             (or (memq last-command-event '(?, ?:))
+                 (memq (char-after) '(?\) ?\] ?\})))
              (not (python-syntax-context 'string))
              (save-excursion
                (beginning-of-line)
