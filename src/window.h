@@ -1191,6 +1191,7 @@ extern void wset_update_mode_line (struct window *w);
    that need to be redisplayed.  Calling one of the *set_redisplay functions
    above already does it, so it's only needed in unusual cases.  */
 extern void redisplay_other_windows (void);
+extern void note_selected_mode_line (Lisp_Object);
 
 /* Return a pointer to the glyph W's physical cursor is on.  Value is
    null if W's current matrix is invalid, so that no meaningful glyph

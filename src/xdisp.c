@@ -28830,6 +28830,7 @@ display_mode_lines (struct window *w)
   w->column_number_displayed = -1;
 
   struct window *sel_w = XWINDOW (old_selected_window);
+  note_selected_mode_line (old_selected_window);
   if (window_wants_mode_line (w))
     {
       Lisp_Object window_mode_line_format
