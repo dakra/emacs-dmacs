@@ -549,6 +549,23 @@ but with a different end of line convention (bug#48137)."
     (goto-char (point-min))
     (should-not (re-search-forward "^\\s-+simple-single\\s-+1.3\\s-+\\(available\\|new\\)" nil t))))
 
+(ert-deftest package-test-list-empty-archive ()
+  "Check that `list-packages' refreshes an empty archive only once."
+  (ert-with-temp-directory archive
+    (write-region "(1)" nil (expand-file-name "archive-contents" archive))
+    (with-package-test (:location archive)
+      (let ((package-archive-contents nil)
+            (package-check-signature nil)
+            (refreshes 0))
+        (cl-letf* ((refresh (symbol-function 'package-refresh-contents))
+                   ((symbol-function 'package-refresh-contents)
+                    (lambda (&rest args)
+                      (when (> (incf refreshes) 5)
+                        (ert-fail "Refreshes repeatedly"))
+                      (apply refresh args))))
+          (save-window-excursion (list-packages))
+          (should (= refreshes 1)))))))
+
 (ert-deftest package-test-list-filter-by-archive ()
   "Ensure package list is filtered correctly by archive version."
   (with-package-menu-test
