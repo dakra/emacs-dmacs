@@ -1759,10 +1759,16 @@ required_matrix_height (struct window *w)
     {
       /* https://lists.gnu.org/r/emacs-devel/2015-11/msg00194.html  */
       int ch_height = max (FRAME_SMALLEST_FONT_HEIGHT (f), 1);
+      /* One tiny font must not enlarge the matrices of all windows.  A
+	 window for which 'display_line' asks for more gets the matrix
+	 for the smallest font.  A tooltip is displayed in one try.  */
+      if (!FRAME_TOOLTIP_P (f)
+	  && w->nrows_scale_factor == 1 && w->ncols_scale_factor == 1)
+	ch_height = max (ch_height, FRAME_LINE_HEIGHT (f) / 2);
       int window_pixel_height = window_box_height (w) + eabs (w->vscroll);
 
       return (((window_pixel_height + ch_height - 1)
-	       / ch_height) * w->nrows_scale_factor
+	       / ch_height) * max (1, w->nrows_scale_factor - 1)
 	      /* One partially visible line at the top and
 		 bottom of the window.  */
 	      + 2
@@ -1786,10 +1792,14 @@ required_matrix_width (struct window *w)
     {
       /* https://lists.gnu.org/r/emacs-devel/2015-11/msg00194.html  */
       int ch_width = max (FRAME_SMALLEST_CHAR_WIDTH (f), 1);
+      /* As above; see IT_EXPAND_MATRIX_WIDTH.  */
+      if (!FRAME_TOOLTIP_P (f)
+	  && w->nrows_scale_factor == 1 && w->ncols_scale_factor == 1)
+	ch_width = max (ch_width, FRAME_COLUMN_WIDTH (f) / 2);
 
       /* Compute number of glyphs needed in a glyph row.  */
       return (((WINDOW_PIXEL_WIDTH (w) + ch_width - 1)
-	       / ch_width) * w->ncols_scale_factor
+	       / ch_width) * max (1, w->ncols_scale_factor - 1)
 	      /* 2 partially visible columns in the text area.  */
 	      + 2
 	      /* One partially visible column at the right
