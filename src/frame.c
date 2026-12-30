@@ -2903,6 +2903,11 @@ delete_frame (Lisp_Object frame, Lisp_Object force)
   font_update_drivers (f, Qnil);
 #endif
 
+  /* Frames that gave their focus to FRAME keep it from now on.  */
+  FOR_EACH_FRAME (frames, frame1)
+    if (EQ (FRAME_FOCUS_FRAME (XFRAME (frame1)), frame))
+      fset_focus_frame (XFRAME (frame1), Qnil);
+
   /* Mark all the windows that used to be on FRAME as deleted, and then
      remove the reference to them.  */
   delete_all_child_windows (f->root_window);
