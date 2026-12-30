@@ -32,6 +32,11 @@ jobs:
               -o "public/${manual##*/}" "$manual.texi"
           done
           cp doc/lispref/elisp_type_hierarchy.jpg public/elisp
+      - name: Add the sidebar and the search
+        run: |
+          python3 .github/pages/navigation.py public
+          npx --yes pagefind@1.6.0 --site public \
+            --exclude-selectors "a.copiable-link, .nav-panel, .mini-toc"
       - uses: actions/upload-pages-artifact@v5
         with:
           path: public
