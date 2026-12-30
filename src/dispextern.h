@@ -683,6 +683,9 @@ struct glyph
       && (X)->left_box_line_p == (Y)->left_box_line_p		\
       && (X)->right_box_line_p == (Y)->right_box_line_p		\
       && (X)->voffset == (Y)->voffset				\
+      /* A cursor is as high as its glyph.  */			\
+      && (X)->ascent == (Y)->ascent				\
+      && (X)->descent == (Y)->descent				\
       && (X)->pixel_width == (Y)->pixel_width)
 
 /* Are character codes, faces, padding_ps of glyphs *X and *Y equal?  */
