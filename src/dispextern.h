@@ -644,6 +644,12 @@ struct glyph
     /* Used to compare all bit-fields above in one step.  */
     unsigned val;
   } u;
+
+  /* If `secondary_cursor_p' on a graphical display, the face with the
+     color of the secondary cursor, or -1 if that looks like the main
+     cursor.  It is after `u', where a 64-bit system pads the
+     structure.  */
+  int secondary_cursor_face_id;
 };
 
 
@@ -674,6 +680,14 @@ struct glyph
    : ((X)->type != COMPOSITE_GLYPH				\
       || (X)->slice.cmp.from == (Y)->slice.cmp.from))
 
+/* Are the secondary cursors on *X and *Y, which are glyphs, equal?  */
+
+#define SECONDARY_CURSOR_EQUAL_P(X, Y)				\
+  ((X)->secondary_cursor_p == (Y)->secondary_cursor_p		\
+   && (!(X)->secondary_cursor_p					\
+       || ((X)->secondary_cursor_face_id			\
+	   == (Y)->secondary_cursor_face_id)))
+
 /* Are glyphs *X and *Y displayed equal?  */
 
 #define GLYPH_EQUAL_P(X, Y)					\
@@ -686,7 +700,7 @@ struct glyph
       && (X)->left_box_line_p == (Y)->left_box_line_p		\
       && (X)->right_box_line_p == (Y)->right_box_line_p		\
       && (X)->voffset == (Y)->voffset				\
-      && (X)->secondary_cursor_p == (Y)->secondary_cursor_p	\
+      && SECONDARY_CURSOR_EQUAL_P (X, Y)			\
       /* A cursor is as high as its glyph.  */			\
       && (X)->ascent == (Y)->ascent				\
       && (X)->descent == (Y)->descent				\
@@ -1020,6 +1034,10 @@ struct glyph_row
      -1 means use default overlay arrow bitmap, else
      it specifies actual fringe bitmap number.  */
   int overlay_arrow_bitmap;
+
+  /* The `secondary_cursor_face_id' of the secondary cursor in the fringe,
+     or 0 if there is none.  */
+  int secondary_cursor_face_id;
 
   /* Left fringe bitmap number (enum fringe_bitmap_type).  */
   unsigned left_user_fringe_bitmap : FRINGE_ID_BITS;
@@ -3698,7 +3716,7 @@ extern void get_phys_cursor_geometry (struct window *, struct glyph_row *,
 extern void erase_phys_cursor (struct window *);
 extern void display_and_set_cursor (struct window *, bool, int, int, int, int);
 extern void display_window_cursors (struct window *, int, int, int, int);
-extern void use_secondary_cursor_color (struct window *, bool);
+extern void use_secondary_cursor_color (struct window *, int, bool);
 extern void gui_update_cursor (struct frame *, bool);
 extern void gui_clear_cursor (struct window *);
 extern void gui_draw_vertical_border (struct window *w);

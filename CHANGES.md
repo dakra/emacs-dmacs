@@ -642,6 +642,10 @@ branch `dmacs`.
   `secondary-cursor`.  They look like the main one and blink with it; the
   background of the face `secondary-cursor` gives them another color.  Text
   terminals show them in this face.
+- **Let secondary cursors have their own colors**: the value of the overlay
+  property `secondary-cursor` can be a face.  Its background is then the color
+  of the cursor, which does not blink and looks the same in all windows.
+  Packages can show the cursors of other people with it.
 - **Honor SBEG..SEND in 'replace-region-contents' fallback**:
   with a SOURCE of the form `[SBUF SBEG SEND]`,
   `replace-region-contents` inserts only that range when the comparison

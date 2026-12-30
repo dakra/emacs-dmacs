@@ -4816,3 +4816,7 @@ non-@code{nil}, its region is active and starts there.  Folded text that
 Isearch can open is opened at that place.  Call the function
 @code{multi-cursor-update} after adding cursors.
 @end defun
+
+  To display a cursor at which no commands run, for example that of
+another person, use the overlay property @code{secondary-cursor}.
+@xref{Overlay Properties}.
