@@ -1734,12 +1734,12 @@ set_internal (Lisp_Object symbol, Lisp_Object newval, Lisp_Object where,
 	  XSETBUFFER (where, current_buffer);
 
 	/* If the current buffer is not the buffer whose binding is
-	   loaded, or if it's a Lisp_Buffer_Local_Value and
-	   the default binding is loaded, the loaded binding may be the
-	   wrong one.  */
+	   loaded, the loaded binding may be the wrong one.  */
 	if (!BASE_EQ (blv->where, where)
-	    /* Also unload a global binding (if the var is local_if_set).  */
-	    || (BASE_EQ (blv->valcell, blv->defcell)))
+	    /* Also unload a global binding if this is `set' rather than
+	       `let' and the var is local_if_set.  */
+	    || (!bindflag && blv->local_if_set
+		&& BASE_EQ (blv->valcell, blv->defcell)))
 	  {
 	    /* The currently loaded binding is not necessarily valid.
 	       We need to unload it, and choose a new binding.  */
