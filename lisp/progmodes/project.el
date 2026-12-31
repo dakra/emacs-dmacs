@@ -424,13 +424,16 @@ to find the list of ignores for each directory."
             (pt (point-min)))
         (unless (zerop status)
           (goto-char (point-min))
+          ;; File names end in a null character, and error messages in a
+          ;; newline.
           (if (and
                (not (eql status 127))
-               (search-forward "Permission denied\n" nil t))
+               (search-forward "\n" nil t))
               (let ((end (1- (point))))
-                (re-search-backward "\\`\\|\0")
+                (goto-char end)
+                (skip-chars-backward "^\0")
                 (error "File listing failed: %s"
-                       (buffer-substring (1+ (point)) end)))
+                       (buffer-substring (point) end)))
             (error "File listing failed: %s" (buffer-string))))
         (goto-char pt)
         (while (search-forward "\0" nil t)
