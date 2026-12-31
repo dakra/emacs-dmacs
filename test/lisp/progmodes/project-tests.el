@@ -334,4 +334,22 @@ When `project-ignores' includes a name matching project dir."
                        (file-name-nondirectory
                         (directory-file-name dir))))))))
 
+(ert-deftest project-files-error-message ()
+  "The error of a failed listing does not contain the names of the files."
+  (skip-unless (executable-find "sh"))
+  (ert-with-temp-directory dir
+    (let* ((script (expand-file-name "find.sh" dir))
+           (find-program (concat "sh " (shell-quote-argument script)))
+           (project (cons 'transient (file-name-as-directory dir))))
+      (dolist (names '("" "./a\\0./b\\0"))
+        (write-region (format "printf '%s'
+echo 'find: ./c: Operation not permitted' >&2
+printf './d\\0'
+exit 1
+" names)
+                      nil script nil 'quiet)
+        (should (equal (should-error (project-files project))
+                       '(error "File listing failed: \
+find: ./c: Operation not permitted")))))))
+
 ;;; project-tests.el ends here
