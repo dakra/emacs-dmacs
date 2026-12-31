@@ -547,4 +547,127 @@ If the prefix is wider than the line, the rest of the text is truncated."
         (nreverse positions)))
     '((2 . 0) (2 . 1) (4 . 1)))))
 
+(ert-deftest xdisp-tests--motion-up-over-hidden-text ()
+  "Moving up by several screen lines, some of which have hidden text."
+  (should
+   (equal
+    (xdisp-tests--on-terminal
+     '(let ((rows (list 1)) wrong)
+        (switch-to-buffer "test")
+        (dotimes (i 8)
+          (dotimes (_ (* 3 (1+ i)))
+            (insert (propertize (make-string 50 ?h) 'invisible t)
+                    "a link and more text "))
+          (insert "\nshort\n")
+          (insert (propertize (apply #'concat (make-list 99 "line\n"))
+                              'invisible t)))
+        (goto-char (point-min))
+        (while (and (= (vertical-motion 1) 1) (/= (point) (car rows)))
+          (push (point) rows))
+        (while rows
+          (dolist (n '(1 2 3 5))
+            (when (nth n rows)
+              (goto-char (car rows))
+              (vertical-motion (- n))
+              (unless (or (= (point) (nth n rows))
+                          (= (next-single-char-property-change
+                              (min (point) (nth n rows)) 'invisible)
+                             (max (point) (nth n rows))))
+                (push (list (car rows) n (point) (nth n rows)) wrong))))
+          (pop rows))
+        wrong))
+    nil)))
+
+(ert-deftest xdisp-tests--motion-up-after-tab-at-edge ()
+  "Moving up from a screen line that follows a tab or wide space."
+  (should
+   (equal
+    (xdisp-tests--on-terminal
+     '(let (wrong)
+        (switch-to-buffer "test")
+        (dolist (space (list "\t" (propertize " " 'display '(space :width 8))))
+          (dolist (wrap '(nil t))
+            (setq word-wrap wrap)
+            (erase-buffer)
+            (insert "one\ntwo\nthree\n"
+                    (make-string (- (window-max-chars-per-line) 3) ?a)
+                    space "second row\nend\n")
+            (dolist (n '(1 2 3))
+              (goto-char (- (point-max) 9))
+              (vertical-motion (- n))
+              (unless (and (bolp) (= (line-number-at-pos) (- 5 n)))
+                (push (list space wrap n (point)) wrong)))))
+        wrong))
+    nil)))
+
+(ert-deftest xdisp-tests--motion-up-one-line-over-tab ()
+  "Moving up by one screen line that ends in a tab or wide space."
+  (should
+   (equal
+    (xdisp-tests--on-terminal
+     '(let ((wide (propertize " " 'display '(space :width 12))) wrong)
+        (switch-to-buffer "test")
+        (dolist (text (list "\t" wide
+                            (concat (propertize "x\n" 'invisible t) "\t")
+                            (concat wide (propertize "D" 'display "disp"))))
+          (erase-buffer)
+          (insert "one\n" (make-string (- (window-max-chars-per-line) 4) ?a)
+                  text "second\n")
+          (goto-char (- (point-max) 3))
+          (let ((lines (vertical-motion -1)))
+            (unless (and (= lines -1) (= (point) 5))
+              (push (list text lines (point)) wrong))))
+        wrong))
+    nil)))
+
+(ert-deftest xdisp-tests--motion-up-in-truncated-hidden-text ()
+  "Moving up by one of the long truncated lines that start with hidden text."
+  (should
+   (equal
+    (xdisp-tests--on-terminal
+     '(progn
+        (switch-to-buffer "test")
+        (setq truncate-lines t)
+        (dotimes (_ 20)
+          (insert (propertize "H" 'invisible t) (make-string 700 ?x) "\n"))
+        (goto-char (point-min))
+        (forward-line 9)
+        (forward-char 300)
+        (let ((lines (vertical-motion -1)))
+          (list lines (line-number-at-pos)))))
+    '(-1 9))))
+
+(ert-deftest xdisp-tests--scroll-down-in-truncated-hidden-text ()
+  "Scrolling by one line if long truncated lines start with hidden text."
+  (should
+   (equal
+    (xdisp-tests--on-terminal
+     '(progn
+        (switch-to-buffer "test")
+        (setq truncate-lines t)
+        (dotimes (_ 100)
+          (insert (propertize "H" 'invisible t) (make-string 700 ?x) "\n"))
+        (goto-char (point-min))
+        (forward-line 79)
+        (forward-char 1)
+        (recenter 0)
+        (redisplay t)
+        (scroll-down 1)
+        (line-number-at-pos (window-start))))
+    79)))
+
+(ert-deftest xdisp-tests--motion-up-without-text-width ()
+  "Moving up returns in a window whose margins leave no room for text."
+  (should
+   (integerp
+    (xdisp-tests--on-terminal
+     '(progn
+        (switch-to-buffer "test")
+        (insert "abc def ghi\nabc\n")
+        (setq truncate-partial-width-windows nil)
+        (set-window-margins nil 30 30)
+        (split-window-right 61)
+        (goto-char 10)
+        (vertical-motion -1))))))
+
 ;;; xdisp-tests.el ends here
