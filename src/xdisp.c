@@ -1853,11 +1853,43 @@ pos_visible_p (struct window *w, ptrdiff_t charpos, int *x, int *y,
       RESTORE_IT (&it, &save_it, save_it_data);
       if (visible_p)
 	{
-	  if (it.method == GET_FROM_DISPLAY_VECTOR)
+	  /* If a display property replaces the text at CHARPOS, a display
+	     vector that IT is in shows what follows that text.  */
+	  bool overshot_p = false;
+	  if (it.method == GET_FROM_DISPLAY_VECTOR && IT_CHARPOS (it) != charpos)
 	    {
-	      /* We stopped on the last glyph of a display vector.
-		 Try and recompute.  Hack alert!  */
-	      if (charpos < 2 || top.charpos >= charpos)
+	      Lisp_Object cpos = make_fixnum (charpos);
+	      Lisp_Object prop = Fget_char_property (cpos, Qinvisible, Qnil);
+	      overshot_p
+		= (!TEXT_PROP_MEANS_INVISIBLE (prop)
+		   && !NILP (Fget_char_property (cpos, Qdisplay, Qnil)));
+	    }
+	  if (it.method == GET_FROM_DISPLAY_VECTOR && !overshot_p)
+	    {
+	      /* We stopped on the last glyph of a display vector.  Go
+		 back to the first one, or past the last one if the vector
+		 is the ellipsis of invisible text before CHARPOS.  */
+	      struct it it4 = it;
+	      it4.glyph_row = NULL;
+	      if (it.dpvec_char_len == 0 && IT_CHARPOS (it) == charpos)
+		{
+		  get_next_display_element (&it4);
+		  PRODUCE_GLYPHS (&it4);
+		  top_x += it4.pixel_width;
+		}
+	      else
+		for (int i = 0; i < it.current.dpvec_index; i++)
+		  {
+		    it4.current.dpvec_index = i;
+		    get_next_display_element (&it4);
+		    PRODUCE_GLYPHS (&it4);
+		    /* The width of a TAB depends on where it is.  */
+		    top_x = it4.c == '\t' ? -1 : top_x - it4.pixel_width;
+		  }
+	      if (top_x >= max (it.wrap_prefix_width, it.lnum_pixel_width))
+		; /* The first glyph is on this screen line.  */
+	      /* Otherwise try and recompute.  Hack alert!  */
+	      else if (charpos < 2 || top.charpos >= charpos)
 		top_x = it.glyph_row->x;
 	      else
 		{
@@ -1956,9 +1988,12 @@ pos_visible_p (struct window *w, ptrdiff_t charpos, int *x, int *y,
 		     the display string is a newline or if it is the
 		     rightmost character on a line that is
 		     continued or word-wrapped.  */
-		  if (it3.method == GET_FROM_BUFFER
+		  if ((it3.method == GET_FROM_BUFFER
+		       || it3.method == GET_FROM_DISPLAY_VECTOR)
 		      && (it3.c == '\n'
-			  || FETCH_BYTE (IT_BYTEPOS (it3)) == '\n'))
+			  || ((it3.method == GET_FROM_BUFFER
+			       || (it3.ellipsis_p && IT_CHARPOS (it3) < start))
+			      && FETCH_BYTE (IT_BYTEPOS (it3)) == '\n')))
 		    move_it_by_lines (&it3, 1);
 		  else if (move_it_in_display_line_to (&it3, -1,
 						       it3.current_x
@@ -2006,18 +2041,21 @@ pos_visible_p (struct window *w, ptrdiff_t charpos, int *x, int *y,
 		  int top_x_before_string = it3.current_x;
 		  /* Finally, advance the iterator until we hit the
 		     first display element whose character position is
-		     at or beyond CHARPOS, or until the first newline
-		     from the display string, which signals the end of
-		     the display line.  */
+		     at or beyond CHARPOS and which is not from a line or
+		     wrap prefix, or until the first newline from the
+		     display string, which signals the end of the display
+		     line.  */
 		  while (get_next_display_element (&it3))
 		    {
 		      if (!EQ (it3.object, string))
 			top_x_before_string = it3.current_x;
 		      PRODUCE_GLYPHS (&it3);
-		      if ((it3.bidi_it.scan_dir == 1
-			   && IT_CHARPOS (it3) >= charpos)
+		      if (((!it3.bidi_p || it3.bidi_it.scan_dir == 1)
+			   && IT_CHARPOS (it3) >= charpos
+			   && !it3.avoid_cursor_p)
 			  || (it3.bidi_it.scan_dir == -1
-			      && IT_CHARPOS (it3) <= charpos)
+			      && IT_CHARPOS (it3) <= charpos
+			      && !it3.avoid_cursor_p)
 			  || ITERATOR_AT_END_OF_LINE_P (&it3))
 			break;
 		      it3_moved = true;
@@ -2034,10 +2072,10 @@ pos_visible_p (struct window *w, ptrdiff_t charpos, int *x, int *y,
 			  top_x += it3.lnum_pixel_width;
 			  top_x_before_string += it3.lnum_pixel_width;
 			}
-		      else if (it.line_number_produced_p)
+		      else
 			{
 			  top_x += it.lnum_pixel_width;
-			  top_x_before_string += it3.lnum_pixel_width;
+			  top_x_before_string += it.lnum_pixel_width;
 			}
 		    }
 		  /* Normally, we would exit the above loop because we
