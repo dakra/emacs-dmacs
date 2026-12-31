@@ -1994,6 +1994,20 @@ Painting it takes less than five times as long as the first chunk."
     (should warned)
     (should (equal (gethash "id" watches) '("/c/" "/a/")))))
 
+(ert-deftest eglot-test-ranges-past-end-of-buffer ()
+  "A range that ends past the end of the buffer leaves others alone."
+  (with-temp-buffer
+    (insert "aa\nbb\ncc\n")
+    (cl-flet ((range (l1 c1 l2 c2)
+                `(:range (:start (:line ,l1 :character ,c1)
+                          :end (:line ,l2 :character ,c2)))))
+      (should (equal (eglot--collecting-ranged
+                         (_o region (list (range 0 0 9 0)
+                                          (range 1 0 1 2)
+                                          (range 2 0 2 2)))
+                       region)
+                     '((1 . 10) (4 . 6) (7 . 9)))))))
+
 (provide 'eglot-tests)
 
 ;; Local Variables:
