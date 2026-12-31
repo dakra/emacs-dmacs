@@ -20,6 +20,7 @@
 ;;; Code:
 
 (require 'ert)
+(require 'ert-x)
 
 (defmacro xdisp-tests--in-minibuffer (&rest body)
   (declare (debug t) (indent 0))
@@ -169,6 +170,36 @@ int main () {
                                    (space-width 20)]))
     (should (equal (get-display-property 2 'height) 2.0))
     (should (equal (get-display-property 2 'space-width) 20))))
+
+(ert-deftest xdisp-tests-sigterm-during-redisplay ()
+  "A signal that arrives during redisplay runs `kill-emacs-hook' later."
+  (skip-when (eq system-type 'windows-nt))
+  (ert-with-temp-file file
+    (let* ((process-environment (cons "TERM=xterm" process-environment))
+           (form `(progn
+                    (add-hook 'kill-emacs-hook
+                              (lambda ()
+                                (write-region
+                                 (if (memq 'signal-process
+                                           (mapcar #'cadr (backtrace-frames)))
+                                     "in handler" "later")
+                                 nil ,file)))
+                    (setq mode-line-format
+                          '(:eval (signal-process (emacs-pid) 'SIGTERM)))
+                    (redisplay t)))
+           (process (make-process
+                     :name "redisplay" :connection-type 'pty
+                     :command (list (expand-file-name invocation-name
+                                                      invocation-directory)
+                                    "-Q" "-nw" "--eval"
+                                    (prin1-to-string form)))))
+      (with-timeout (30 (delete-process process) (ert-fail "Timeout"))
+        (while (process-live-p process)
+          (accept-process-output process 0.1)))
+      (should (eq (process-status process) 'exit))
+      (should (equal (with-temp-buffer (insert-file-contents file)
+                                       (buffer-string))
+                     "later")))))
 
 (ert-deftest test-messages-buffer-name ()
   (should

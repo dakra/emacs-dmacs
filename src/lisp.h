@@ -4658,7 +4658,6 @@ extern struct Lisp_Vector *allocate_pseudovector (int, int, int,
 				   VECSIZE (type), tag))
 
 extern bool gc_in_progress;
-extern int volatile gc_pending_signal;
 extern Lisp_Object make_float (double);
 extern void display_malloc_warning (void);
 extern specpdl_ref inhibit_garbage_collection (void);
@@ -5291,6 +5290,7 @@ maybe_disable_address_randomization (int argc, char **argv)
   return argc;
 }
 #endif
+extern void handle_pending_fatal_signal (void);
 extern int emacs_exec_file (char const *, char *const *, char *const *);
 extern void init_standard_fds (void);
 extern char *emacs_get_current_dir_name (void)

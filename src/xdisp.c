@@ -18563,6 +18563,7 @@ unwind_redisplay (void)
 {
   redisplaying_p = false;
   unblock_buffer_flips ();
+  handle_pending_fatal_signal ();
 }
 
 /* Function registered with record_unwind_protect before calling
