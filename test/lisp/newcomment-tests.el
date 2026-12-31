@@ -36,4 +36,22 @@
               (uncomment-region (point-min) (point-max))
               (buffer-string))))))
 
+(ert-deftest newcomment-tests-comment-folded-text ()
+  "Test that `comment-region' comments the lines of folded text."
+  (with-temp-buffer
+    (emacs-lisp-mode)
+    (add-to-invisibility-spec '(fold . t))
+    (insert "(progn\n  (let ((x 1)\n        (y 2))\n    (foo)))\n")
+    (goto-char (point-min))
+    (search-forward "(x 1)")
+    (let ((overlay (make-overlay (point) (- (point-max) 3))))
+      (overlay-put overlay 'invisible 'fold)
+      (overlay-put overlay 'display "2 lines"))
+    (comment-region 8 (point-max))
+    (should (equal (buffer-string) "(progn
+  ;; (let ((x 1)
+  ;;       (y 2))
+  ;;   (foo)))
+"))))
+
 ;;; newcomment-tests.el ends here
