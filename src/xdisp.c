@@ -8050,6 +8050,47 @@ forward_to_next_line_start (struct it *it, bool *skipped_p,
 }
 
 
+/* Return true if OVERLAY, whose 'display' property is VAL, ends after the
+   newline at POS and shows a string that ends in a visible newline, and
+   the text after POS is visible in WINDOW.  A line starts after POS
+   then.  */
+
+static bool
+overlay_string_ends_line_p (Lisp_Object window, ptrdiff_t pos,
+			    Lisp_Object overlay, Lisp_Object val)
+{
+  if (OVERLAY_END (overlay) != pos + 1
+      || !STRINGP (val) || SCHARS (val) == 0
+      || SREF (val, SBYTES (val) - 1) != '\n')
+    return false;
+
+  Lisp_Object prop = Fget_text_property (make_fixnum (SCHARS (val) - 1),
+					 Qinvisible, val);
+  if (TEXT_PROP_MEANS_INVISIBLE (prop) != 0)
+    return false;
+  prop = Fget_char_property (make_fixnum (pos + 1), Qinvisible, window);
+  if (TEXT_PROP_MEANS_INVISIBLE (prop) != 0)
+    return false;
+  prop = Fget_char_property (make_fixnum (pos + 1), Qdisplay, window);
+  if (STRINGP (prop) && SCHARS (prop) == 0)
+    return false;
+
+  /* If invisible text, or an overlay with a display property, starts
+     before OVERLAY and goes on in it, VAL is not displayed.  */
+  prop = Fget_char_property (make_fixnum (max (OVERLAY_START (overlay),
+					       BEGV)),
+			     Qinvisible, window);
+  if (TEXT_PROP_MEANS_INVISIBLE (prop) != 0)
+    return false;
+  struct itree_node *node;
+  ITREE_FOREACH (node, current_buffer->overlays, pos, pos + 1, ASCENDING)
+    if (node->begin < OVERLAY_START (overlay) && node->end > pos
+	&& !NILP (Foverlay_get (node->data, Qdisplay)))
+      return false;
+
+  return true;
+}
+
 /* Set IT's current position to the previous visible line start.  Skip
    invisible text that is so either due to text properties or due to
    selective display.  Caution: this does not change IT->current_x and
@@ -8111,7 +8152,8 @@ back_to_previous_visible_line_start (struct it *it)
 	  goto replaced;
 
 	/* If newline is replaced by a display property, find start of overlay
-	   or interval and continue search from that point.  */
+	   or interval and continue search from that point, unless the
+	   replacement ends the line, too.  */
 	pos = --IT_CHARPOS (it2);
 	--IT_BYTEPOS (it2);
 	it2.sp = 0;
@@ -8120,12 +8162,16 @@ back_to_previous_visible_line_start (struct it *it)
 	it2.from_disp_prop_p = false;
 	if (handle_display_prop (&it2) == HANDLED_RETURN
 	    && !NILP (val = get_char_property_and_overlay
-		      (make_fixnum (pos), Qdisplay, Qnil, &overlay))
+		      (make_fixnum (pos), Qdisplay, it->window, &overlay))
 	    && (OVERLAYP (overlay)
 		? (beg = OVERLAY_START (overlay))
 		: get_property_and_range (pos, Qdisplay, &val, &beg, &end, Qnil)))
 	  {
 	    RESTORE_IT (it, it, it2data);
+	    if (OVERLAYP (overlay)
+		&& overlay_string_ends_line_p (it->window, pos, overlay,
+					       val))
+	      break;
 	    goto replaced;
 	  }
 
