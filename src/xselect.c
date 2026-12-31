@@ -1748,7 +1748,9 @@ x_get_foreign_selection (Lisp_Object selection_symbol, Lisp_Object target_type,
 
   if (NILP (XCAR (reading_selection_reply)))
     error ("Timed out waiting for reply from selection owner");
-  if (EQ (XCAR (reading_selection_reply), Qlambda))
+  /* Timers can run during the wait and delete the frame.  Reading a
+     property of its window would be an X error, which ends Emacs.  */
+  if (EQ (XCAR (reading_selection_reply), Qlambda) || !FRAME_LIVE_P (f))
     return unbind_to (count, Qnil);
 
   /* Otherwise, the selection is waiting for us on the requested property.  */
