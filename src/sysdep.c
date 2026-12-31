@@ -1822,20 +1822,61 @@ deliver_thread_signal (int sig, signal_handler_t handler)
   errno = old_errno;
 }
 
+/* The first fatal signal that was deferred, or 0, and the time when it
+   arrived.  */
+static int volatile pending_fatal_signal;
+static time_t pending_fatal_signal_time;
+
+/* True if 'kill-emacs' could reenter the display engine, the toolkit or
+   a library.  */
+static bool
+kill_emacs_unsafe_p (void)
+{
+#if defined HAVE_X_WINDOWS || defined HAVE_PGTK
+  /* While a menu or dialog is open, Emacs waits with input blocked.  */
+  if (input_blocked_p () && !popup_activated ())
+    return true;
+#endif
+  return redisplaying_p;
+}
+
 /* Handle bus errors, invalid instruction, etc.  */
 static void
 handle_fatal_signal (int sig)
 {
-  /* 'kill-emacs' runs Lisp code, which must not see marked objects.  Let
-     'garbage_collect' handle the first such signal at its end.  */
-  if (gc_in_progress
-      && (sig == SIGTERM || sig == SIGHUP || sig == SIGINT))
+  /* 'kill-emacs' runs Lisp code, which can draw, and which must not see
+     objects marked by GC.  Where that is unsafe, only record the signal
+     for 'handle_pending_fatal_signal'.  Display code may hang, so don't
+     defer a signal that comes two seconds or more after the recorded
+     one.  */
+  if ((sig == SIGTERM || sig == SIGHUP || sig == SIGINT)
+      && (gc_in_progress
+	  || (kill_emacs_unsafe_p ()
+	      && (!pending_fatal_signal
+		  || time (NULL) - pending_fatal_signal_time < 2))))
     {
-      if (!gc_pending_signal)
-	gc_pending_signal = sig;
+      if (!pending_fatal_signal)
+	{
+	  pending_fatal_signal = sig;
+	  pending_fatal_signal_time = time (NULL);
+	}
+      pending_signals = true;
     }
   else
     terminate_due_to_signal (sig, 40);
+}
+
+/* End Emacs if a fatal signal is pending.  */
+void
+handle_pending_fatal_signal (void)
+{
+  int sig = pending_fatal_signal;
+  if (sig && !fatal_error_in_progress)
+    {
+      /* Block the same signals as in a handler.  */
+      pthread_sigmask (SIG_SETMASK, &process_fatal_action.sa_mask, 0);
+      terminate_due_to_signal (sig, 40);
+    }
 }
 
 static void

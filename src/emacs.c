@@ -3158,7 +3158,9 @@ shut_down_emacs (int sig, Lisp_Object stuff)
   if (sig == 0 || sig == SIGTERM)
     {
       check_glyph_memory ();
-      check_message_stack ();
+      /* Not after a signal, which can arrive while a message is saved.  */
+      if (!fatal_error_in_progress)
+	check_message_stack ();
     }
 
 #ifdef MSDOS
