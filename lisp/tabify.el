@@ -39,7 +39,8 @@ The variable `tab-width' controls the spacing of tab stops."
   (interactive (if current-prefix-arg
 		   (list (point-min) (point-max) current-prefix-arg)
 		 (list (region-beginning) (region-end) nil)))
-  (let ((c (current-column)))
+  (let* ((column-ignore-props t)
+         (c (current-column)))
     (save-excursion
       (save-restriction
         (narrow-to-region (point-min) end)
@@ -82,7 +83,8 @@ The variable `tab-width' controls the spacing of tab stops."
       (beginning-of-line)
       (narrow-to-region (point) end)
       (goto-char start)
-      (let ((indent-tabs-mode t))
+      (let ((indent-tabs-mode t)
+            (column-ignore-props t))
         (while (re-search-forward tabify-regexp nil t)
           ;; The region between (match-beginning 0) and (match-end 0) is just
           ;; spacing which we want to adjust to use TABs where possible.
