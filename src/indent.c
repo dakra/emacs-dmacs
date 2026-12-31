@@ -2327,6 +2327,25 @@ restore_window_buffer (Lisp_Object list)
 		   XFIXNAT (XCAR (XCDR (list))));
 }
 
+/* Return true if there is only invisible text between the start of the
+   line and CHARPOS.  */
+
+static bool
+only_invisible_before_p (ptrdiff_t charpos, ptrdiff_t bytepos,
+			 Lisp_Object window)
+{
+  ptrdiff_t pos = find_newline_no_quit (charpos, bytepos, -1, NULL);
+  while (pos < charpos)
+    {
+      ptrdiff_t boundary;
+      ptrdiff_t next = skip_invisible (pos, &boundary, charpos, window);
+      if (next == pos)
+	return false;
+      pos = next;
+    }
+  return true;
+}
+
 DEFUN ("vertical-motion", Fvertical_motion, Svertical_motion, 1, 3, 0,
        doc: /* Move point to start of the screen line LINES lines down.
 If LINES is negative, this means moving up.
@@ -2607,14 +2626,29 @@ buffer, whether or not it is currently displayed in some window.  */)
 	      && ovl_start >= BEGV
 	      && it_overshoot_count > 0)
 	    move_it_by_lines (&it, -it_overshoot_count);
+	  bool same_line = (nlines < 0
+			    && (IT_CHARPOS (it) == it_start
+				|| it.vpos == vpos_init));
+	  if (nlines < 0 && !same_line && it.current.overlay_string_index >= 0
+	      && only_invisible_before_p (IT_CHARPOS (it), IT_BYTEPOS (it),
+					  window))
+	    {
+	      /* IT is in a string at the start of a line, and its position can
+		 be on the screen line below the string, the one of point.  */
+	      struct it it2;
+	      void *cache = bidi_shelve_cache ();
+	      start_display (&it2, w, pt);
+	      move_it_by_lines (&it2, 0);
+	      same_line = IT_CHARPOS (it) == IT_CHARPOS (it2);
+	      bidi_unshelve_cache (cache, false);
+	    }
 	  /* If we are still in the same line, there is a string and
 	     invisible text at its beginning.  */
-	  if (nlines < 0
-	      && (IT_CHARPOS (it) == it_start || it.vpos == vpos_init)
-	      && move_it_to_line_before (&it))
+	  if (same_line)
 	    {
-	      it.vpos = vpos_init - 1;
-	      if (nlines < -1)
+	      bool moved = move_it_to_line_before (&it);
+	      it.vpos = vpos_init - moved;
+	      if (moved && nlines < -1)
 		move_it_by_lines (&it, max (PTRDIFF_MIN, nlines + 1));
 	    }
 	}

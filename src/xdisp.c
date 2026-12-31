@@ -8262,6 +8262,8 @@ reseat (struct it *it, struct text_pos pos, bool force_p)
       || CHARPOS (pos) > it->stop_charpos
       || CHARPOS (pos) < original_pos)
     {
+      /* The handlers expect IT to be at its stop position.  */
+      it->stop_charpos = CHARPOS (pos);
       if (it->bidi_p)
 	{
 	  /* For bidi iteration, we need to prime prev_stop and

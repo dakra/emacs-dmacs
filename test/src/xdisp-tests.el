@@ -670,4 +670,49 @@ If the prefix is wider than the line, the rest of the text is truncated."
         (goto-char 10)
         (vertical-motion -1))))))
 
+(ert-deftest xdisp-tests--motion-up-below-string-lines ()
+  "Moving up below strings of one or two lines, also with hidden text."
+  (should
+   (equal
+    (xdisp-tests--on-terminal
+     '(let (wrong)
+        (switch-to-buffer "test")
+        (dolist (string '("lens\n" "two\nlines\n"))
+          (dolist (prop '(before-string after-string))
+            (dolist (hidden '("**" "[[link][" ""))
+              (dolist (above (list "one" "" (make-string 300 ?a)))
+                (erase-buffer)
+                (remove-overlays)
+                (insert "first\n" above "\n")
+                (let ((start (point)))
+                  (insert (propertize hidden 'invisible t) "aaaaa\nend\n")
+                  (dolist (pos (list 7 start))
+                    (overlay-put (make-overlay pos pos) prop string))
+                  (dolist (n '(2 4))
+                    (goto-char (+ start (length hidden) n))
+                    (let ((lines (vertical-motion -1)))
+                      (unless (and (= lines -1)
+                                   (<= (max 7 (- start 100)) (point) (1- start)))
+                        (push (list string prop hidden (length above) n
+                                    lines (point))
+                              wrong)))))))))
+        wrong))
+    nil)))
+
+(ert-deftest xdisp-tests--motion-down-after-hidden-text ()
+  "A string in a line that starts with invisible text takes space once."
+  (should
+   (equal
+    (xdisp-tests--on-terminal
+     '(let (ends)
+        (switch-to-buffer "test")
+        (insert (propertize "**" 'invisible t) (make-string 200 ?a))
+        (overlay-put (make-overlay 13 13) 'after-string "string")
+        (dolist (pos '(1 3 20))
+          (goto-char pos)
+          (vertical-motion 1)
+          (push (- (point) (window-max-chars-per-line)) ends))
+        ends))
+    '(-3 -3 -3))))
+
 ;;; xdisp-tests.el ends here
