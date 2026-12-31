@@ -1100,7 +1100,8 @@ DEFUN ("current-indentation", Fcurrent_indentation, Scurrent_indentation,
 This is the horizontal position of the character following any initial
 whitespace.
 Text that has an invisible property is considered as having width 0, unless
-`buffer-invisibility-spec' specifies that it is replaced by an ellipsis.  */)
+`buffer-invisibility-spec' specifies that it is replaced by an ellipsis,
+or `column-ignore-props' is non-nil.  */)
   (void)
 {
   ptrdiff_t posbyte;
@@ -1117,8 +1118,9 @@ position_indentation (ptrdiff_t pos_byte)
   register unsigned char *p;
   register unsigned char *stop;
   unsigned char *start;
-  ptrdiff_t next_boundary_byte = pos_byte;
-  ptrdiff_t ceiling = next_boundary_byte;
+  /* When ignoring properties, don't use `skip_invisible' below.  */
+  ptrdiff_t next_boundary_byte = column_ignore_props ? ZV_BYTE : pos_byte;
+  ptrdiff_t ceiling = pos_byte;
 
   p = BYTE_POS_ADDR (pos_byte);
   /* STOP records the value of P at which we will need

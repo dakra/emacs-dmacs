@@ -117,7 +117,8 @@ non-nil."
 	    (indent-line-to column)
 	  (save-excursion (indent-line-to column))))
     ;; The normal case.
-    (funcall indent-line-function))))
+    (let ((column-ignore-props t))
+      (funcall indent-line-function)))))
 
 (defun indent--default-inside-comment ()
   (unless (or (> (current-column) (current-indentation))
@@ -210,7 +211,11 @@ prefix argument is ignored."
 (defun indent--funcall-widened (func)
   (save-restriction
     (widen)
-    (funcall func)))
+    ;; The functions used for tabbing align with what is displayed.
+    (let ((column-ignore-props
+           (or column-ignore-props
+               (not (memq func indent-line-ignored-functions)))))
+      (funcall func))))
 
 (defun insert-tab (&optional arg)
   (let ((count (prefix-numeric-value arg)))
@@ -601,7 +606,8 @@ column to indent to; if it is nil, use one of the three methods above."
    (indent-region-function
     (save-restriction
       (widen)
-      (funcall indent-region-function start end)))
+      (let ((column-ignore-props t))
+        (funcall indent-region-function start end))))
    ;; Else, use a default implementation that calls indent-line-function on
    ;; each line.
    (t
