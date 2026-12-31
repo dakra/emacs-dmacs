@@ -715,4 +715,24 @@ If the prefix is wider than the line, the rest of the text is truncated."
         ends))
     '(-3 -3 -3))))
 
+(ert-deftest xdisp-tests--motion-up-over-lines-as-strings ()
+  "Moving up over lines that overlays show as strings."
+  (should
+   (equal
+    (xdisp-tests--on-terminal
+     '(let (positions)
+        (switch-to-buffer "test")
+        (dolist (last '("C\n" ""))
+          (erase-buffer)
+          (remove-overlays)
+          (insert "a\nb\nc\nd\ne\n")
+          (overlay-put (make-overlay 3 5) 'display "B\n")
+          (overlay-put (make-overlay 5 7) 'display last)
+          (overlay-put (make-overlay 7 9) 'display "D\n")
+          (dotimes (_ 6)
+            (push (point) positions)
+            (vertical-motion -1)))
+        (nreverse positions)))
+    '(11 9 7 5 3 1 11 9 5 3 1 1))))
+
 ;;; xdisp-tests.el ends here
