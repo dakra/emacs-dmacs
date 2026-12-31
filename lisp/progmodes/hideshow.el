@@ -768,13 +768,17 @@ Skip \"internal\" overlays if `hs-allow-nesting' is non-nil."
   (when (< end beg)
     (setq beg (prog1 end (setq end beg))))
   (if hs-allow-nesting
-      (let ((beg beg))
-        (while (> end (setq beg (next-overlay-change beg)))
-          (when-let* ((ov (hs-overlay-at beg)))
-            ;; Reposition point to the end of the overlay, so we avoid
-            ;; removing the nested overlays too.
-            (setq beg (overlay-end ov))
-            (delete-overlay ov))))
+      ;; END can be after the narrowing, and `next-overlay-change' returns
+      ;; at most `point-max'.
+      (save-restriction
+        (widen)
+        (let ((beg beg) (end (min end (point-max))))
+          (while (> end (setq beg (next-overlay-change beg)))
+            (when-let* ((ov (hs-overlay-at beg)))
+              ;; Reposition point to the end of the overlay, so we avoid
+              ;; removing the nested overlays too.
+              (setq beg (overlay-end ov))
+              (delete-overlay ov)))))
     (remove-overlays beg end 'invisible 'hs))
   (hs--refresh-indicators beg end))
 

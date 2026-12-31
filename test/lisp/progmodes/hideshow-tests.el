@@ -541,6 +541,28 @@ fi"))
               "
 if [1]fi")))))
 
+(ert-deftest hideshow-show-block-narrowed-nesting ()
+  "Showing a block works if the narrowing ends in it or where it starts."
+  (let ((hs-allow-nesting t))
+    (dolist (end '(12 25))
+      (hideshow-tests-with-temp-buffer
+       emacs-lisp-mode
+       "(defun a ()\n  (one)\n  (two)\n  (three))\n"
+       (hs-hide-block)
+       (goto-char (point-min))
+       (narrow-to-region (point-min) end)
+       (let ((n 0))
+         (cl-letf* ((next (symbol-function 'next-overlay-change))
+                    ((symbol-function 'next-overlay-change)
+                     (lambda (pos)
+                       (when (> (cl-incf n) 100)
+                         (ert-fail "Endless loop"))
+                       (funcall next pos))))
+           (hs-show-block)))
+       (widen)
+       (should-not (seq-some (lambda (ov) (overlay-get ov 'hs))
+                             (overlays-in (point-min) (point-max))))))))
+
 (provide 'hideshow-tests)
 
 ;;; hideshow-tests.el ends here
