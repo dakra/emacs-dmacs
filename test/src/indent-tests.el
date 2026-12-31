@@ -94,6 +94,41 @@
         (buffer-substring-no-properties (point-min) (point-max))
         buffer-str)))))
 
+(ert-deftest indent-tests-indent-folded-text ()
+  "Test that folding does not change how code is indented."
+  (with-temp-buffer
+    (emacs-lisp-mode)
+    (setq indent-tabs-mode nil)
+    (add-to-invisibility-spec '(fold . t))
+    (let ((text "(let ((x 1)\n      (y 2))\n  (foo x\n       y))\n"))
+      (dolist (command (list (lambda ()
+                               (indent-region (point-min) (point-max)))
+                             #'indent-sexp
+                             (lambda ()
+                               (while (not (eobp))
+                                 (indent-for-tab-command)
+                                 (forward-line 1)))
+                             (lambda ()
+                               (indent-region-line-by-line
+                                (point-min) (point-max)))))
+        (erase-buffer)
+        (insert text)
+        (let ((overlay (make-overlay 12 (- (point-max) 2))))
+          (overlay-put overlay 'invisible 'fold)
+          (overlay-put overlay 'display "3 more lines"))
+        (goto-char (point-min))
+        (funcall command)
+        (should (equal (buffer-string) text))))))
+
+(ert-deftest indent-tests-current-indentation-hidden-text ()
+  "Test `current-indentation' in hidden text with `column-ignore-props'."
+  (with-temp-buffer
+    (setq buffer-invisibility-spec t)
+    (insert (propertize "\t  " 'invisible t) "  foo")
+    (should (= (current-indentation) 2))
+    (let ((column-ignore-props t))
+      (should (= (current-indentation) 12)))))
+
 (defmacro indent-tests--with-hidden (noise &rest body)
   "Run BODY in a window with a buffer whose middle part can be hidden.
 The buffer is \"head\", 20 lines of 50 characters that start with
