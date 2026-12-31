@@ -1492,9 +1492,11 @@ The return value is the target column for the file names."
 	  (when failed
             (kill-buffer buffer)
             (setq buffer nil))))
-      (goto-char (point-min))
-      (dired-initial-position dirname))
-    (when (consp dired-directory)
+      ;; Without the Dired buffer, another buffer is current.
+      (when buffer
+        (goto-char (point-min))
+        (dired-initial-position dirname)))
+    (when (and buffer (consp dired-directory))
       (dired--align-all-files))
     ;; Pop up a warning if the Dired listing displays a literal newline
     ;; and `ls' can take the `b' switch.  We do this here in order to
@@ -1503,7 +1505,8 @@ The return value is the target column for the file names."
     ;; command line argument when starting Emacs from the shell (but
     ;; inserting subdirs does not call `dired-internal-noselect' so we
     ;; also have to run this test in `dired-insert-subdir').
-    (unless (or dired-auto-toggle-b-switch
+    (unless (or (null buffer)
+                dired-auto-toggle-b-switch
                 (dired-switches-escape-p dired-listing-switches)
                 (dired-switches-escape-p dired-actual-switches))
       (when (and (dired--filename-with-newline-p)

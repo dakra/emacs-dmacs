@@ -828,5 +828,30 @@ of the value of `dired-auto-toggle-b-switch'."
     (kill-buffer (current-buffer))
     (delete-directory dir)))
 
+(ert-deftest dired-test-ls-error-other-buffer ()
+  "Test that a failing `ls' leaves the other buffers alone."
+  (skip-when (memq system-type '(windows-nt ms-dos android)))
+  (ert-with-temp-directory dir
+    (let ((ls (expand-file-name "ls" dir))
+          (sub (file-name-as-directory (expand-file-name "sub" dir))))
+      (make-directory sub)
+      (with-temp-file ls
+        (insert "#!/bin/sh\necho 'ls: sub: Operation not permitted' >&2\nexit 1\n"))
+      (set-file-modes ls #o700)
+      (ert-with-test-buffer (:name "other")
+        (insert "one\ntwo")
+        (goto-char 2)
+        (let ((other (current-buffer))
+              (insert-directory-program ls)
+              (dired-use-ls-dired nil))
+          (save-window-excursion
+            (switch-to-buffer other)
+            (with-temp-buffer
+              (switch-to-buffer (current-buffer))
+              (cl-letf (((symbol-function 'dired-initial-position)
+                         (lambda (_dirname) (ert-fail (buffer-name)))))
+                (should-not (dired-internal-noselect sub)))))
+          (should (= (point) 2)))))))
+
 (provide 'dired-tests)
 ;;; dired-tests.el ends here
