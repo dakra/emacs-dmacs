@@ -30689,7 +30689,7 @@ ptrdiff_t
 count_lines (ptrdiff_t start_byte, ptrdiff_t end_byte)
 {
   ptrdiff_t ignored;
-  return display_count_lines (start_byte, end_byte, ZV, &ignored);
+  return display_count_lines (start_byte, end_byte, Z, &ignored);
 }
 
 /* Count up to COUNT lines starting from START_BYTE.  COUNT negative
@@ -30724,8 +30724,9 @@ display_count_lines (ptrdiff_t start_byte,
     {
       while (start_byte < limit_byte)
 	{
-	  ceiling =  BUFFER_CEILING_OF (start_byte);
-	  ceiling = min (limit_byte - 1, ceiling);
+	  /* LIMIT_BYTE can be after the accessible portion.  */
+	  ceiling = (start_byte < GPT_BYTE
+		     ? min (limit_byte, GPT_BYTE) : limit_byte) - 1;
 	  ceiling_addr = BYTE_POS_ADDR (ceiling) + 1;
 	  base = (cursor = BYTE_POS_ADDR (start_byte));
 

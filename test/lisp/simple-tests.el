@@ -921,6 +921,16 @@ See Bug#21722."
       (should (equal (line-number-at-pos) 1))
       (should (equal (line-number-at-pos nil t) target-line)))))
 
+(ert-deftest line-number-at-pos-after-narrowed-part ()
+  (with-temp-buffer
+    (dotimes (_ 10) (insert "é\n"))
+    (dolist (gap '(1 6 15 21))
+      (goto-char gap) (insert "x") (delete-char -1)
+      (dolist (end '(3 8 17))
+        (with-restriction 1 end
+          (should (equal (line-number-at-pos 20 t) 10))
+          (should (equal (line-number-at-pos 21 t) 11)))))))
+
 (ert-deftest line-number-at-pos-keeps-restriction ()
   (with-temp-buffer
     (insert "a\nb\nc\nd\n")
