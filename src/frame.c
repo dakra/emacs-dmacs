@@ -2611,6 +2611,78 @@ other_frames (struct frame *f, bool invisible, bool force)
   return false;
 }
 
+/* Delete the frames that cannot exist without F, because F is their
+   parent frame or the value of their `delete-before' parameter.  Signal
+   an error if F has the minibuffer window of another frame; if FORCE is
+   Qnoelisp, delete that frame instead.  A child frame that has the
+   minibuffer window of F becomes a top-level frame, and
+   *MINIBUFFER_CHILD_FRAME is set to it.  */
+
+static void
+delete_dependent_frames (struct frame *f, Lisp_Object force,
+			 Lisp_Object *minibuffer_child_frame)
+{
+  Lisp_Object frames, frame, frame1;
+  bool nochild = !FRAME_PARENT_FRAME (f);
+
+  XSETFRAME (frame, f);
+  /* Softly delete all frames with this frame as their parent frame or
+     as their `delete-before' frame parameter value.  */
+  FOR_EACH_FRAME (frames, frame1)
+    {
+      struct frame *f1 = XFRAME (frame1);
+
+      if (EQ (frame1, frame) || FRAME_TOOLTIP_P (f1))
+	continue;
+      else if (FRAME_PARENT_FRAME (f1) == f)
+	{
+	  if (FRAME_HAS_MINIBUF_P (f1) && !FRAME_HAS_MINIBUF_P (f)
+	      && EQ (FRAME_MINIBUF_WINDOW (f), FRAME_MINIBUF_WINDOW (f1)))
+	    /* frame1 owns frame's minibuffer window so we must not
+	       delete it here to avoid a surrogate minibuffer error.
+	       Unparent frame1 and make it a top-level frame.  */
+	    {
+	      Fmodify_frame_parameters
+		(frame1, Fcons (Fcons (Qparent_frame, Qnil), Qnil));
+	      *minibuffer_child_frame = frame1;
+	    }
+	  else
+	    delete_frame (frame1, Qnil);
+	}
+      else if (nochild
+	       && EQ (get_frame_param (XFRAME (frame1), Qdelete_before), frame))
+	/* Process `delete-before' parameter iff FRAME is not a child
+	   frame.  This avoids that we enter an infinite chain of mixed
+	   dependencies.  */
+	delete_frame (frame1, Qnil);
+    }
+
+  /* Does this frame have a minibuffer, and is it the surrogate
+     minibuffer for any other frame?  */
+  if (FRAME_HAS_MINIBUF_P (f))
+    {
+      FOR_EACH_FRAME (frames, frame1)
+	{
+	  Lisp_Object fminiw;
+
+	  if (EQ (frame1, frame))
+	    continue;
+
+	  fminiw = FRAME_MINIBUF_WINDOW (XFRAME (frame1));
+
+	  if (WINDOWP (fminiw) && EQ (frame, WINDOW_FRAME (XWINDOW (fminiw))))
+	    {
+	      /* If we MUST delete this frame, delete the other first.
+		 But do this only if FORCE equals `noelisp'.  */
+	      if (EQ (force, Qnoelisp))
+		delete_frame (frame1, Qnoelisp);
+	      else
+		error ("Attempt to delete a surrogate minibuffer frame");
+	    }
+	}
+    }
+}
+
 /**
  * delete_frame:
  *
@@ -2626,7 +2698,6 @@ delete_frame (Lisp_Object frame, Lisp_Object force)
   struct kboard *kb;
   Lisp_Object frames, frame1 UNINIT;
   int is_tooltip_frame;
-  bool nochild = !FRAME_PARENT_FRAME (f);
   Lisp_Object minibuffer_child_frame = Qnil;
 #ifdef HAVE_X_WINDOWS
   specpdl_ref ref;
@@ -2667,61 +2738,7 @@ delete_frame (Lisp_Object frame, Lisp_Object force)
 	  error ("Cannot delete surrogate minibuffer frame");
       }
 
-  /* Softly delete all frames with this frame as their parent frame or
-     as their `delete-before' frame parameter value.  */
-  FOR_EACH_FRAME (frames, frame1)
-    {
-      struct frame *f1 = XFRAME (frame1);
-
-      if (EQ (frame1, frame) || FRAME_TOOLTIP_P (f1))
-	continue;
-      else if (FRAME_PARENT_FRAME (f1) == f)
-	{
-	  if (FRAME_HAS_MINIBUF_P (f1) && !FRAME_HAS_MINIBUF_P (f)
-	      && EQ (FRAME_MINIBUF_WINDOW (f), FRAME_MINIBUF_WINDOW (f1)))
-	    /* frame1 owns frame's minibuffer window so we must not
-	       delete it here to avoid a surrogate minibuffer error.
-	       Unparent frame1 and make it a top-level frame.  */
-	    {
-	      Fmodify_frame_parameters
-		(frame1, Fcons (Fcons (Qparent_frame, Qnil), Qnil));
-	      minibuffer_child_frame = frame1;
-	    }
-	  else
-	    delete_frame (frame1, Qnil);
-	}
-      else if (nochild
-	       && EQ (get_frame_param (XFRAME (frame1), Qdelete_before), frame))
-	/* Process `delete-before' parameter iff FRAME is not a child
-	   frame.  This avoids that we enter an infinite chain of mixed
-	   dependencies.  */
-	delete_frame (frame1, Qnil);
-    }
-
-  /* Does this frame have a minibuffer, and is it the surrogate
-     minibuffer for any other frame?  */
-  if (FRAME_HAS_MINIBUF_P (f))
-    {
-      FOR_EACH_FRAME (frames, frame1)
-	{
-	  Lisp_Object fminiw;
-
-	  if (EQ (frame1, frame))
-	    continue;
-
-	  fminiw = FRAME_MINIBUF_WINDOW (XFRAME (frame1));
-
-	  if (WINDOWP (fminiw) && EQ (frame, WINDOW_FRAME (XWINDOW (fminiw))))
-	    {
-	      /* If we MUST delete this frame, delete the other first.
-		 But do this only if FORCE equals `noelisp'.  */
-	      if (EQ (force, Qnoelisp))
-		delete_frame (frame1, Qnoelisp);
-	      else
-		error ("Attempt to delete a surrogate minibuffer frame");
-	    }
-	}
-    }
+  delete_dependent_frames (f, force, &minibuffer_child_frame);
 
   is_tooltip_frame = FRAME_TOOLTIP_P (f);
 
@@ -2753,7 +2770,9 @@ delete_frame (Lisp_Object frame, Lisp_Object force)
 #endif
 
   /* delete_frame_functions and timers may have deleted any frame,
-     including this one.  */
+     including this one, and made frames that depend on it.  */
+  if (FRAME_LIVE_P (f))
+    delete_dependent_frames (f, force, &minibuffer_child_frame);
   if (!FRAME_LIVE_P (f))
     return Qnil;
   else if (!EQ (force, Qnoelisp) && !other_frames (f, false, !NILP (force)))
