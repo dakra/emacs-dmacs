@@ -491,4 +491,60 @@ If the prefix is wider than the line, the rest of the text is truncated."
         (should (equal (xdisp-tests--text-size (point-max) (point-max))
                        '(0 . 0)))))))
 
+(defun xdisp-tests--on-terminal (form)
+  "Return the value of FORM in an Emacs that displays on a terminal."
+  (when (eq system-type 'windows-nt)
+    (ert-skip "Needs a pseudo-terminal"))
+  (ert-with-temp-file file
+    (let* ((process-environment (cons "TERM=vt100" process-environment))
+           (process
+            (make-process
+             :name "terminal" :connection-type 'pty :noquery t
+             :command
+             (list (expand-file-name invocation-name invocation-directory)
+                   "-Q" "-nw" "--eval"
+                   (prin1-to-string
+                    `(progn (write-region (prin1-to-string ,form) nil ,file)
+                            (kill-emacs)))))))
+      (with-timeout (30 (delete-process process))
+        (while (process-live-p process)
+          (accept-process-output process 0.1))))
+    (with-temp-buffer
+      (insert-file-contents file)
+      (read (current-buffer)))))
+
+(ert-deftest xdisp-tests--position-of-display-string ()
+  "The position of a display string is the one of its first character."
+  (should
+   (equal
+    (xdisp-tests--on-terminal
+     '(let (positions)
+        (switch-to-buffer "test")
+        (setq buffer-invisibility-spec '((fold . t)))
+        (insert "* one\ntext\ntext\n"
+                (propertize "*" 'display "o") " two\n"
+                (propertize "* three" 'line-prefix "  "))
+        (put-text-property 6 16 'invisible 'fold)
+        (put-text-property (- (point) 7) (- (point) 6) 'display "o")
+        (goto-char (point-min))
+        (while (re-search-forward "^\\*" nil t)
+          (push (posn-col-row (posn-at-point (match-beginning 0))) positions))
+        (nreverse positions)))
+    '((0 . 0) (0 . 1) (2 . 2)))))
+
+(ert-deftest xdisp-tests--position-of-display-vector ()
+  "The position of a character is right if a display table replaces it."
+  (should
+   (equal
+    (xdisp-tests--on-terminal
+     '(let (positions)
+        (switch-to-buffer "test")
+        (setq buffer-display-table (make-display-table))
+        (aset buffer-display-table ?x (vector ?< ?>))
+        (insert (propertize "x\nxx" 'line-prefix "--"))
+        (dolist (pos '(1 3 4))
+          (push (posn-col-row (posn-at-point pos)) positions))
+        (nreverse positions)))
+    '((2 . 0) (2 . 1) (4 . 1)))))
+
 ;;; xdisp-tests.el ends here
