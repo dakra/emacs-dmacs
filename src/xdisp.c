@@ -11816,10 +11816,9 @@ move_it_by_lines (struct it *it, ptrdiff_t dvpos)
     {
       struct it it2;
       void *it2data = NULL;
-      ptrdiff_t start_charpos, orig_charpos, i;
+      ptrdiff_t start_charpos, start_bytepos, orig_charpos, i;
       int nchars_per_row
 	= (it->last_visible_x - it->first_visible_x) / FRAME_COLUMN_WIDTH (it->f);
-      bool hit_pos_limit = false;
       ptrdiff_t pos_limit;
 
       /* Start at the beginning of the screen line containing IT's
@@ -11830,18 +11829,25 @@ move_it_by_lines (struct it *it, ptrdiff_t dvpos)
       move_it_vertically_backward (it, 0);
       dvpos -= it->vpos;
 
+    back:
       /* Go back -DVPOS buffer lines, but no farther than -DVPOS full
 	 screen lines, and reseat the iterator there.  */
       start_charpos = IT_CHARPOS (*it);
-      if (it->line_wrap == TRUNCATE || nchars_per_row == 0)
+      start_bytepos = IT_BYTEPOS (*it);
+      if (it->line_wrap == TRUNCATE || nchars_per_row <= 0)
 	pos_limit = BEGV;
       else
 	pos_limit = max (start_charpos + dvpos * nchars_per_row, BEGV);
 
+      struct text_pos first_start = it->current.pos;
       for (i = -dvpos; i > 0 && IT_CHARPOS (*it) > pos_limit; --i)
-	back_to_previous_visible_line_start (it);
-      if (i > 0 && IT_CHARPOS (*it) <= pos_limit)
-	hit_pos_limit = true;
+	{
+	  back_to_previous_visible_line_start (it);
+	  if (i == -dvpos)
+	    first_start = it->current.pos;
+	}
+      /* The next call moves IT past invisible text at the start of the line.  */
+      struct text_pos line_start = it->current.pos;
       reseat (it, it->current.pos, true);
 
       /* Move further back if we end up in a string or an image.  */
@@ -11856,6 +11862,7 @@ move_it_by_lines (struct it *it, ptrdiff_t dvpos)
 	  /* If start of line is still in string or image,
 	     move further back.  */
 	  back_to_previous_visible_line_start (it);
+	  line_start = it->current.pos;
 	  reseat (it, it->current.pos, true);
 	  dvpos--;
 	}
@@ -11867,6 +11874,25 @@ move_it_by_lines (struct it *it, ptrdiff_t dvpos)
       SAVE_IT (it2, *it, it2data);
       it2.vpos = it2.current_y = 0;
       move_it_to (&it2, start_charpos, -1, -1, -1, MOVE_TO_POS);
+      /* If IT was at the start of a continuation line, IT2 can still be on
+	 the screen line before it: behind a stretch glyph at the end, or on
+	 a tab that both of them show.  Look where the next one starts, from
+	 the start of the line, as word wrap needs that.  */
+      if (it2.line_wrap != TRUNCATE
+	  && it2.current_x > max (it2.wrap_prefix_width, it2.lnum_pixel_width)
+	  && start_charpos > BEGV && FETCH_BYTE (start_bytepos - 1) != '\n')
+	{
+	  int vpos = it2.vpos, y = it2.current_y;
+	  RESTORE_IT (&it2, it, it2data);
+	  SAVE_IT (it2, *it, it2data);
+	  it2.vpos = it2.current_y = 0;
+	  move_it_to (&it2, -1, -1, -1, vpos + 1, MOVE_TO_VPOS);
+	  if (IT_CHARPOS (it2) != start_charpos || it2.method == GET_FROM_STRING)
+	    {
+	      it2.vpos = vpos;
+	      it2.current_y = y;
+	    }
+	}
       it->vpos -= it2.vpos;
       it->current_y -= it2.current_y;
       it->current_x = it->hpos = it->wrap_prefix_width = 0;
@@ -11886,25 +11912,32 @@ move_it_by_lines (struct it *it, ptrdiff_t dvpos)
 	  else
 	    bidi_unshelve_cache (it2data, true);
 	}
-      else if (hit_pos_limit && pos_limit > BEGV
-	       && dvpos < 0 && it2.vpos < -dvpos)
+      else if (it2.vpos < -dvpos)
 	{
-	  /* If we hit the limit, but still didn't make it far enough
-	     back, that means there's a display string with a newline
-	     covering a large chunk of text, and that caused
-	     back_to_previous_visible_line_start try to go too far.
-	     Punish those who commit such atrocities by going back
-	     until we've reached DVPOS, after lifting the limit, which
-	     could make it slow for very long lines.  "If it hurts,
-	     don't do that!"  */
-	  dvpos += it2.vpos;
 	  RESTORE_IT (it, it, it2data);
-	  for (i = -dvpos; i > 0; --i)
+	  if (i > 0)
+	    /* The screen lines have more characters than NCHARS_PER_ROW, or
+	       invisible text or a display string takes up a large chunk of
+	       text.  */
+	    dvpos += it2.vpos;
+	  else
 	    {
-	      back_to_previous_visible_line_start (it);
-	      it->vpos--;
+	      /* These are -DVPOS screen lines, whatever IT2 counted, unless
+		 the first step only went back over invisible text at the
+		 start of the line.  */
+	      int nrows = it2.vpos;
+	      SAVE_IT (it2, *it, it2data);
+	      reseat (&it2, first_start, true);
+	      int missing = IT_CHARPOS (it2) == start_charpos;
+	      RESTORE_IT (it, it, it2data);
+	      it->vpos += nrows + dvpos + missing;
+	      dvpos = -missing;
 	    }
-	  reseat_1 (it, it->current.pos, true);
+	  if (dvpos < 0 && CHARPOS (line_start) > BEGV)
+	    {
+	      it->current.pos = line_start;
+	      goto back;
+	    }
 	}
       else
 	RESTORE_IT (it, it, it2data);
