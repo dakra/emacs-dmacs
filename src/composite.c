@@ -1056,6 +1056,24 @@ inhibit_auto_composition (void)
   return false;
 }
 
+/* Return true if a valid static composition starts in STRING, or in the
+   current buffer if STRING is nil, at or after CHARPOS and before
+   ENDPOS.  Store its position in *START.
+
+   FIXME: Bidi is not yet handled well in static composition.  */
+
+static bool
+static_composition_p (ptrdiff_t charpos, ptrdiff_t endpos, Lisp_Object string,
+		      ptrdiff_t *start)
+{
+  ptrdiff_t end;
+  Lisp_Object prop;
+
+  return (find_composition (charpos, endpos, start, &end, &prop, string)
+	  && *start >= charpos
+	  && composition_valid_p (*start, end, prop));
+}
+
 /* Update cmp_it->stop_pos to the next position after CHARPOS (and
    BYTEPOS) where character composition may happen.  If BYTEPOS is
    negative, compute it.  ENDPOS is a limit of searching.  If it is
@@ -1078,9 +1096,9 @@ composition_compute_stop_pos (struct composition_it *cmp_it, ptrdiff_t charpos,
 			      ptrdiff_t bytepos, ptrdiff_t endpos,
 			      Lisp_Object string, bool include_static)
 {
-  ptrdiff_t start, end;
+  ptrdiff_t start;
   int c;
-  Lisp_Object prop, val;
+  Lisp_Object val;
   /* This is from forward_to_next_line_start in xdisp.c.  */
   const int MAX_NEWLINE_DISTANCE = 500;
 
@@ -1110,22 +1128,19 @@ composition_compute_stop_pos (struct composition_it *cmp_it, ptrdiff_t charpos,
   cmp_it->stop_pos = endpos;
   if (charpos == endpos)
     return;
-  /* Look for static compositions.  */
-  /* FIXME: Bidi is not yet handled well in static composition.  */
-  if (include_static
-      && charpos < endpos
-      && find_composition (charpos, endpos, &start, &end, &prop, string)
-      && start >= charpos
-      && composition_valid_p (start, end, prop))
-    {
-      cmp_it->stop_pos = endpos = start;
-      cmp_it->ch = -1;
-    }
   if ((NILP (string)
        && NILP (BVAR (current_buffer, enable_multibyte_characters)))
       || (STRINGP (string) && !STRING_MULTIBYTE (string))
       || inhibit_auto_composition ())
-    return;
+    {
+      if (include_static && charpos < endpos
+	  && static_composition_p (charpos, endpos, string, &start))
+	{
+	  cmp_it->stop_pos = start;
+	  cmp_it->ch = -1;
+	}
+      return;
+    }
   if (bytepos < 0)
     {
       if (NILP (string))
@@ -1142,35 +1157,43 @@ composition_compute_stop_pos (struct composition_it *cmp_it, ptrdiff_t charpos,
   if (charpos < endpos)
     {
       /* Forward search.  */
-      while (charpos < endpos)
+      bool found = false;
+      while (!found && charpos < endpos)
 	{
 	  c = (STRINGP (string)
 	       ? fetch_string_char_advance (string, &charpos, &bytepos)
 	       : fetch_char_advance (&charpos, &bytepos));
 	  if (c == '\n')
-	    {
-	      cmp_it->ch = -2;
-	      break;
-	    }
+	    break;
 	  val = CHAR_TABLE_REF (Vcomposition_function_table, c);
-	  if (! NILP (val))
+	  for (EMACS_INT ridx = 0; !found && CONSP (val);
+	       val = XCDR (val), ridx++)
 	    {
-	      for (EMACS_INT ridx = 0; CONSP (val); val = XCDR (val), ridx++)
+	      Lisp_Object elt = XCAR (val);
+	      if (VECTORP (elt) && ASIZE (elt) == 3
+		  && FIXNATP (AREF (elt, 1))
+		  && charpos - 1 - XFIXNAT (AREF (elt, 1)) >= start)
 		{
-		  Lisp_Object elt = XCAR (val);
-		  if (VECTORP (elt) && ASIZE (elt) == 3
-		      && FIXNATP (AREF (elt, 1))
-		      && charpos - 1 - XFIXNAT (AREF (elt, 1)) >= start)
-		    {
-		      cmp_it->rule_idx = ridx;
-		      cmp_it->lookback = XFIXNAT (AREF (elt, 1));
-		      cmp_it->stop_pos = charpos - 1 - cmp_it->lookback;
-		      cmp_it->ch = c;
-		      return;
-		    }
+		  cmp_it->rule_idx = ridx;
+		  cmp_it->lookback = XFIXNAT (AREF (elt, 1));
+		  cmp_it->stop_pos = charpos - 1 - cmp_it->lookback;
+		  cmp_it->ch = c;
+		  found = true;
 		}
 	    }
 	}
+      /* A static composition matters only if it starts in the text
+	 searched so far.  Looking for it further ahead is slow in text
+	 with many text properties.  */
+      ptrdiff_t static_start;
+      if (include_static
+	  && static_composition_p (start, charpos, string, &static_start))
+	{
+	  charpos = endpos = static_start;
+	  cmp_it->ch = -1;
+	}
+      else if (found)
+	return;
       if (charpos == endpos
 	  && !(STRINGP (string) && endpos == SCHARS (string)))
 	{
