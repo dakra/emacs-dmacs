@@ -735,4 +735,22 @@ If the prefix is wider than the line, the rest of the text is truncated."
         (nreverse positions)))
     '(11 9 7 5 3 1 11 9 5 3 1 1))))
 
+(ert-deftest xdisp-tests--string-in-hidden-line ()
+  "Motion over a line that selective display hides and that has a string."
+  (should
+   (equal
+    (xdisp-tests--on-terminal
+     '(let (lines)
+        (switch-to-buffer "test")
+        (insert "one\nabc\n  hidden\ndef\nghi\njkl\n")
+        (overlay-put (make-overlay 12 12) 'before-string "a note\n")
+        (setq selective-display 1)
+        (goto-char (point-min))
+        (redisplay t)
+        (dotimes (_ 5)
+          (vertical-motion 1)
+          (push (line-number-at-pos) lines))
+        (cons (count-screen-lines) (nreverse lines))))
+    '(5 2 4 5 6 7))))
+
 ;;; xdisp-tests.el ends here
