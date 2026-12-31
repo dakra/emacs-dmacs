@@ -567,4 +567,15 @@ invisible text."
       (should (= (move-to-column 20) 3))
       (should (= (point) (point-max))))))
 
+(ert-deftest indent-tests-move-to-column-newline-glyphs ()
+  "Glyphs that a display table shows before a newline are not columns."
+  (dolist (text '("abc\nd" "漢c\nd"))
+    (with-temp-buffer
+      (setq buffer-display-table (make-display-table))
+      (aset buffer-display-table ?\n (vector ?$ ?\n))
+      (insert text)
+      (goto-char (point-min))
+      (should (= (move-to-column 20) 3))
+      (should (= (current-column) 3)))))
+
 ;;; indent-tests.el ends here

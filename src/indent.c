@@ -878,10 +878,15 @@ scan_for_column (ptrdiff_t *endpos, EMACS_INT *goalcol,
 	      else
 		c = ' ';
 
-	      if (c == '\n')
-		goto endloop;
-	      if (c == '\r' && EQ (BVAR (current_buffer, selective_display), Qt))
-		goto endloop;
+	      /* Glyphs before the newline do not belong to a column of
+		 the line.  */
+	      if (c == '\n'
+		  || (c == '\r'
+		      && EQ (BVAR (current_buffer, selective_display), Qt)))
+		{
+		  col = prev_col;
+		  goto endloop;
+		}
 	      if (c == '\t')
 		{
 		  col += tab_width;
