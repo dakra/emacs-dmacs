@@ -1116,9 +1116,6 @@ treesit_debug_validate_linecol (struct ts_linecol linecol)
 {
   eassert (linecol.bytepos <= Z_BYTE);
 
-  /* We can't use count_lines as ground truth because it respects
-     narrowing, and calling it with a bytepos outside of the visible
-     portion results in infloop.  */
   ptrdiff_t _unused;
   ptrdiff_t true_line_count = treesit_count_lines (BEG_BYTE, linecol.bytepos,
 						   Z_BYTE, &_unused) + 1;
