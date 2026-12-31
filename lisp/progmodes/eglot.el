@@ -1263,10 +1263,14 @@ If optional MARKERS, make markers instead."
   (cl-flet ((moveit (line col)
               (forward-line (- line curline))
               (setq curline line)
-              (unless (eobp)
+              (if (eobp)
+                  ;; LINE can be past the end, so count from the start again.
+                  (prog1 (point)
+                    (goto-char (point-min))
+                    (setq curline 0))
                 (unless (wholenump col) (setq col 0))
-                (funcall eglot-move-to-linepos-function col))
-              (point)))
+                (funcall eglot-move-to-linepos-function col)
+                (point))))
     (eglot--widening
      (goto-char (point-min))
      (cl-loop
