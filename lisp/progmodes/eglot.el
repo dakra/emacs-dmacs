@@ -4316,10 +4316,12 @@ for which LSP on-type-formatting should be requested."
         (eglot--lambda ((SymbolInformation) containerName) containerName) objs))))
    (seq-group-by (eglot--lambda ((SymbolInformation) kind) kind) res)))
 
-(defun eglot--imenu-DocumentSymbol (res)
+(cl-defun eglot--imenu-DocumentSymbol
+    (res &aux (regions (make-hash-table :test #'eq)))
   "Compute `imenu--index-alist' for RES vector of DocumentSymbol."
-  (cl-labels ((dfs (&key name children range kind &allow-other-keys)
-                (let* ((reg (eglot-range-region range))
+  (cl-labels ((all (s) (cons s (mapcan #'all (plist-get s :children))))
+              (dfs (&key name children range kind &allow-other-keys)
+                (let* ((reg (gethash range regions))
                        (kind (alist-get kind eglot--symbol-kind-names))
                        (name (propertize name
                                          'imenu-region reg
@@ -4330,9 +4332,10 @@ for which LSP on-type-formatting should be requested."
                                          'breadcrumb-kind kind)))
                   (if (seq-empty-p children)
                       (cons name (car reg))
-                    ;; FIXME: leverage eglot--collecting-ranged
                     (cons name
                             (mapcar (lambda (c) (apply #'dfs c)) children))))))
+    (eglot--collecting-ranged (s reg (mapcan #'all res))
+      (puthash (plist-get s :range) reg regions))
     (mapcar (lambda (s) (apply #'dfs s)) res)))
 
 (cl-defun eglot-imenu ()
