@@ -11638,10 +11638,13 @@ move_it_vertically_backward (struct it *it, int dy)
 	      right after that newline (i.e. at the beginning of a
 	      display line), exit the loop, because otherwise we will
 	      infloop, since move_it_to will see that it is already at
-	      START_POS and will not move.  */
+	      START_POS and will not move.  Also exit it in an overlay
+	      string that is displayed at START_POS and continued on this
+	      line: the call after the loop moves to its end.  */
 	   || (it2.method == GET_FROM_STRING
 	       && IT_CHARPOS (it2) == start_pos
-	       && SREF (it2.string, IT_STRING_BYTEPOS (it2) - 1) == '\n')));
+	       && (!it2.string_from_display_prop_p
+		   || SREF (it2.string, IT_STRING_BYTEPOS (it2) - 1) == '\n'))));
   eassert (IT_CHARPOS (*it) >= BEGV);
   SAVE_IT (it3, it2, it3data);
 
