@@ -75,5 +75,18 @@
       (tabify (point-min) (point-max))
       (should (equal (buffer-string) "\t**  ")))))
 
+;; The columns of text in a fold are those of the line that shows the fold.
+(ert-deftest tabify-tests-folded-text ()
+  (with-temp-buffer
+    (let ((tab-width 8)
+          (spaces "int f () {\n        if (a)\n      b = 1;\n}\n")
+          (tabs "int f () {\n\tif (a)\n      b = 1;\n}\n"))
+      (insert spaces)
+      (overlay-put (make-overlay 11 (- (point-max) 3)) 'invisible t)
+      (tabify (point-min) (point-max))
+      (should (equal (buffer-string) tabs))
+      (untabify (point-min) (point-max))
+      (should (equal (buffer-string) spaces)))))
+
 (provide 'tabify-tests)
 ;;; tabify-tests.el ends here
