@@ -1685,6 +1685,17 @@ reset_box_start_end_flags (struct it *it)
     }
 }
 
+/* True if IT is at an image or a stretch of space that is displayed
+   instead of the buffer text at CHARPOS.  */
+
+static bool
+at_image_or_space_p (struct it *it, ptrdiff_t charpos)
+{
+  return ((it->method == GET_FROM_IMAGE || it->method == GET_FROM_STRETCH)
+	  && !STRINGP (it->object)
+	  && IT_CHARPOS (*it) == charpos);
+}
+
 /* Return true if position CHARPOS is visible in window W.
    CHARPOS < 0 means return info about WINDOW_END position.
    If visible, set *X and *Y to pixel coordinates of top left corner.
@@ -1981,9 +1992,12 @@ pos_visible_p (struct window *w, ptrdiff_t charpos, int *x, int *y,
 		  end = XFIXNAT (endpos);
 		  /* Move to the last buffer position before the
 		     display property.  */
+		  struct it it4;
+		  void *it4data = NULL;
 		  start_display (&it3, w, top);
 		  if (start > CHARPOS (top))
 		    move_it_to (&it3, start - 1, -1, -1, -1, MOVE_TO_POS);
+		  SAVE_IT (it4, it3, it4data);
 		  /* Move forward one more line if the position before
 		     the display string is a newline or if it is the
 		     rightmost character on a line that is
@@ -2001,13 +2015,33 @@ pos_visible_p (struct window *w, ptrdiff_t charpos, int *x, int *y,
 						       MOVE_TO_X)
 			   == MOVE_LINE_CONTINUED)
 		    {
-		      move_it_by_lines (&it3, 1);
-		      /* When we are under word-wrap, the #$@%!
-			 move_it_by_lines moves 2 lines, so we need to
-			 fix that up.  */
-		      if (it3.line_wrap == WORD_WRAP)
-			move_it_by_lines (&it3, -1);
+		      if (at_image_or_space_p (&it3, start))
+			/* The next line begins at START.  */
+			it3.current_y = line_bottom_y (&it3);
+		      else
+			{
+			  move_it_by_lines (&it3, 1);
+			  /* When we are under word-wrap, the #$@%!
+			     move_it_by_lines moves 2 lines, so we need to
+			     fix that up.  */
+			  if (it3.line_wrap == WORD_WRAP)
+			    move_it_by_lines (&it3, -1);
+			}
 		    }
+		  /* An image or a stretch of space that does not fit in the
+		     rest of the line is on the next line as a whole.  Its
+		     height is part of IT3 already, so start again.  */
+		  else if (it3.line_wrap != TRUNCATE
+			   && at_image_or_space_p (&it3, start))
+		    {
+		      RESTORE_IT (&it3, &it4, it4data);
+		      if ((move_it_in_display_line_to (&it3, end, -1,
+						       MOVE_TO_POS)
+			   == MOVE_LINE_CONTINUED)
+			  && at_image_or_space_p (&it3, start))
+			it3.current_y = line_bottom_y (&it3);
+		    }
+		  bidi_unshelve_cache (it4data, true);
 
 		  /* Record the vertical coordinate of the display
 		     line where we wound up.  */
