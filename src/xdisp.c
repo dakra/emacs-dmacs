@@ -7892,9 +7892,6 @@ strings_with_newlines (ptrdiff_t startpos, ptrdiff_t endpos, struct window *w)
    continuously over the text).  Otherwise, don't change the value
    of *SKIPPED_P.
 
-   If BIDI_IT_PREV is non-NULL, store into it the state of the bidi
-   iterator on the newline, if it was found.
-
    Newlines may come from buffer text, overlay strings, or strings
    displayed via the `display' property.  That's the reason we can't
    simply use find_newline_no_quit.
@@ -7907,8 +7904,7 @@ strings_with_newlines (ptrdiff_t startpos, ptrdiff_t endpos, struct window *w)
    leads to wrong cursor motion.  */
 
 static bool
-forward_to_next_line_start (struct it *it, bool *skipped_p,
-			    struct bidi_it *bidi_it_prev)
+forward_to_next_line_start (struct it *it, bool *skipped_p)
 {
   ptrdiff_t old_selective;
   bool newline_found_p = false;
@@ -7919,10 +7915,10 @@ forward_to_next_line_start (struct it *it, bool *skipped_p,
      skipping over invisible text below.  */
   if (it->what == IT_CHARACTER
       && it->c == '\n'
-      && CHARPOS (it->position) == IT_CHARPOS (*it))
+      && CHARPOS (it->position) == IT_CHARPOS (*it)
+      /* After 'reseat', C can be a character not yet delivered.  */
+      && !(it->bidi_p && it->bidi_it.first_elt))
     {
-      if (it->bidi_p && bidi_it_prev)
-	*bidi_it_prev = it->bidi_it;
       set_iterator_to_next (it, false);
       it->c = 0;
       return true;
@@ -7945,8 +7941,6 @@ forward_to_next_line_start (struct it *it, bool *skipped_p,
       if (!get_next_display_element (it))
 	return false;
       newline_found_p = it->what == IT_CHARACTER && it->c == '\n';
-      if (newline_found_p && it->bidi_p && bidi_it_prev)
-	*bidi_it_prev = it->bidi_it;
       set_iterator_to_next (it, false);
     }
 
@@ -7995,36 +7989,8 @@ forward_to_next_line_start (struct it *it, bool *skipped_p,
 	 can just use that position.  */
       if (no_strings_with_newlines)
 	{
-	  if (!it->bidi_p || !bidi_it_prev)
-	    {
-	      /* The optimal case: just jump there.  */
-	      IT_CHARPOS (*it) = limit;
-	      IT_BYTEPOS (*it) = bytepos;
-	    }
-	  else
-	    {
-	      /* The less optimal case: need to bidi-walk there, but
-		 this is still cheaper that the full iteration using
-		 get_next_display_element and set_iterator_to_next.  */
-	      struct bidi_it bprev;
-
-	      /* Help bidi.c avoid expensive searches for display
-		 properties and overlays, by telling it that there are
-		 none up to `limit'.  */
-	      if (it->bidi_it.disp_pos < limit)
-		{
-		  it->bidi_it.disp_pos = limit;
-		  it->bidi_it.disp_prop = 0;
-		}
-	      do {
-		bprev = it->bidi_it;
-		bidi_move_to_visually_next (&it->bidi_it);
-	      } while (it->bidi_it.charpos != limit);
-	      IT_CHARPOS (*it) = limit;
-	      IT_BYTEPOS (*it) = it->bidi_it.bytepos;
-	      if (bidi_it_prev)
-		*bidi_it_prev = bprev;
-	    }
+	  IT_CHARPOS (*it) = limit;
+	  IT_BYTEPOS (*it) = bytepos;
 	  *skipped_p = newline_found_p = true;
 	}
       else
@@ -8035,8 +8001,6 @@ forward_to_next_line_start (struct it *it, bool *skipped_p,
 	      if (!get_next_display_element (it))
 		break;
 	      newline_found_p = ITERATOR_AT_END_OF_LINE_P (it);
-	      if (newline_found_p && it->bidi_p && bidi_it_prev)
-		*bidi_it_prev = it->bidi_it;
 	      set_iterator_to_next (it, false);
 	    }
 	}
@@ -8211,79 +8175,80 @@ reseat_at_previous_visible_line_start (struct it *it)
 }
 
 
+/* Return the start of the first line after POS that selective display
+   does not hide.  POS is in hidden text, and so are all strings up to
+   there, which means that a newline in a string does not end a line.  */
+
+static struct text_pos
+end_of_hidden_lines (struct it *it, struct text_pos pos)
+{
+  Lisp_Object invisible;
+
+  do
+    {
+      CHARPOS (pos) = find_newline_no_quit (CHARPOS (pos), BYTEPOS (pos),
+					    1, &BYTEPOS (pos));
+      invisible = Fget_char_property (make_fixnum (CHARPOS (pos) - 1),
+				      Qinvisible, it->window);
+    }
+  while (CHARPOS (pos) < ZV
+	 && (TEXT_PROP_MEANS_INVISIBLE (invisible) != 0
+	     || (it->selective > 0
+		 && indented_beyond_p (CHARPOS (pos), BYTEPOS (pos),
+				       it->selective))));
+  return pos;
+}
+
+
 /* Reseat iterator IT on the next visible line start in the current
-   buffer.  ON_NEWLINE_P means position IT on the newline
-   preceding the line start.  Skip over invisible text that is so
-   because of selective display.  Compute faces, overlays etc at the
-   new position.  Note that this function does not skip over text that
-   is invisible because of text properties.  */
+   buffer.  ON_NEWLINE_P means that IT is in text hidden by selective
+   display, and to position it on the newline preceding the line start.
+   Skip over invisible text that is so because of selective display.
+   Compute faces, overlays etc at the new position.  Note that this
+   function does not skip over text that is invisible because of text
+   properties.  */
 
 static void
 reseat_at_next_visible_line_start (struct it *it, bool on_newline_p)
 {
-  bool skipped_p = false;
-  struct bidi_it bidi_it_prev;
-  bool newline_found_p
-    = forward_to_next_line_start (it, &skipped_p,
-				  on_newline_p ? &bidi_it_prev : NULL);
-
-  /* Skip over lines that are invisible because they are indented
-     more than the value of IT->selective.  */
-  if (it->selective > 0)
-    while (IT_CHARPOS (*it) < ZV
-	   && indented_beyond_p (IT_CHARPOS (*it), IT_BYTEPOS (*it),
-				 it->selective))
-      {
-	eassert (IT_BYTEPOS (*it) == BEGV
-		 || FETCH_BYTE (IT_BYTEPOS (*it) - 1) == '\n');
-	newline_found_p =
-	  forward_to_next_line_start (it, &skipped_p,
-				      on_newline_p ? &bidi_it_prev : NULL);
-      }
-
-  /* Position on the newline if that's what's requested.  */
-  if (on_newline_p && newline_found_p)
+  if (on_newline_p)
     {
-      if (STRINGP (it->string))
+      struct text_pos pos = end_of_hidden_lines (it, it->current.pos);
+      bidi_dir_t paragraph_dir = it->bidi_it.paragraph_dir;
+
+      if (FETCH_BYTE (BYTEPOS (pos) - 1) == '\n')
 	{
-	  if (IT_STRING_CHARPOS (*it) > 0)
-	    {
-	      if (!it->bidi_p)
-		{
-		  --IT_STRING_CHARPOS (*it);
-		  --IT_STRING_BYTEPOS (*it);
-		}
-	      else
-		{
-		  /* We need to restore the bidi iterator to the state
-		     it had on the newline, and resync the IT's
-		     position with that.  */
-		  it->bidi_it = bidi_it_prev;
-		  IT_STRING_CHARPOS (*it) = it->bidi_it.charpos;
-		  IT_STRING_BYTEPOS (*it) = it->bidi_it.bytepos;
-		}
-	    }
+	  --CHARPOS (pos);
+	  --BYTEPOS (pos);
 	}
-      else if (IT_CHARPOS (*it) > BEGV)
-	{
-	  if (!it->bidi_p)
-	    {
-	      --IT_CHARPOS (*it);
-	      --IT_BYTEPOS (*it);
-	    }
-	  else
-	    {
-	      /* We need to restore the bidi iterator to the state it
-		 had on the newline and resync IT with that.  */
-	      it->bidi_it = bidi_it_prev;
-	      IT_CHARPOS (*it) = it->bidi_it.charpos;
-	      IT_BYTEPOS (*it) = it->bidi_it.bytepos;
-	    }
-	  reseat (it, it->current.pos, false);
-	}
+      reseat (it, pos, true);
+      /* At ZV, no paragraph follows that determines the direction.  */
+      if (CHARPOS (pos) == ZV)
+	it->bidi_it.paragraph_dir = paragraph_dir;
     }
-  else if (skipped_p)
-    reseat (it, it->current.pos, false);
+  else
+    {
+      bool skipped_p = false;
+
+      forward_to_next_line_start (it, &skipped_p);
+
+      /* Skip over lines that are invisible because they are indented
+	 more than the value of IT->selective.  After a newline in a
+	 string, IT is not at the start of a line.  */
+      if (it->selective > 0
+	  && IT_CHARPOS (*it) < ZV
+	  && IT_BYTEPOS (*it) > BEGV_BYTE
+	  && FETCH_BYTE (IT_BYTEPOS (*it) - 1) == '\n'
+	  && indented_beyond_p (IT_CHARPOS (*it), IT_BYTEPOS (*it),
+				it->selective))
+	{
+	  it->current.pos = end_of_hidden_lines (it, it->current.pos);
+	  skipped_p = true;
+	}
+
+      if (skipped_p)
+	reseat (it, it->current.pos, false);
+    }
 
   CHECK_IT (it);
 }
