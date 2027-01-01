@@ -976,6 +976,10 @@ branch `dmacs`.
   `seq-uniq` with a test function keeps only one nil.
 - **Skip only the undefined faces in 'face-attribute'**:
   `face-attribute` with an INHERIT list goes on after an undefined face.
+- **Keep values in natively compiled code that checks a type twice**:
+  natively compiled code does not lose the value of a variable whose type is
+  checked twice.  An entry `(:source "FILE")` in `auth-sources` is that file,
+  not the macOS keychain.
 
 ## Lisp threads
 

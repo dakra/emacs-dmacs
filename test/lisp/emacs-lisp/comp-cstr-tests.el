@@ -216,7 +216,7 @@ The arg is an alist of: type specifier -> expected type specifier."
   ;; 84
   ((or (not string) t) . t)
   ;; 85
-  ((or (not vector) sequence) . sequence)
+  ((or (not vector) sequence) . t)
   ;; 86
   ((or (not symbol) null) . t)
   ;; 87
@@ -234,6 +234,8 @@ The arg is an alist of: type specifier -> expected type specifier."
    (or number sequence symbol))
   ;; 93
   ((or list (not null)) . t)
+  ;; 94
+  ((or cons string (not string)) . t)
   ))
 
 ;;; comp-cstr-tests.el ends here

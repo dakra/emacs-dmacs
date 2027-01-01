@@ -654,8 +654,8 @@ DST is returned."
               ;; "simple" for now.
               (give-up))
 
-            ;; When every neg type is a subtype of some pos one.
-            ;; In case return pos.
+            ;; When every neg type is a subtype of some pos one, the union
+            ;; is t.
             (when (and (typeset neg)
                        (cl-every (lambda (x)
                                    (cl-some (lambda (y)
@@ -664,9 +664,7 @@ DST is returned."
                                                     (when (range pos)
                                                       '(integer)))))
                                  (typeset neg)))
-              (comp-cstr-shallow-copy dst pos)
-              (setf (neg dst) nil)
-              (cl-return-from comp--cstr-union-1-no-mem dst))
+              (give-up))
 
             ;; Verify disjoint condition between positive types and
             ;; negative types coming from values, in case give-up.
