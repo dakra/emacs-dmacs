@@ -13316,11 +13316,9 @@ handle_interrupt (bool in_signal_handler)
      main thread holds the global lock.  */
   if (in_signal_handler)
     {
-      /* But if the signal handler was called when a non-main thread was
-         in GC, just return, since switching threads by force-taking the
-         global lock will confuse the heck out of GC, and will most
-         likely segfault.  */
-      if (!main_thread_p (current_thread) && gc_in_progress)
+      /* But if another thread runs, just return.  The main thread sees
+	 Vquit_flag when it has the lock, see set_waiting_for_input.  */
+      if (!main_thread_p (current_thread))
 	return;
       maybe_reacquire_global_lock ();
     }
