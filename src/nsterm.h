@@ -1113,6 +1113,7 @@ struct x_output
 
 extern struct ns_display_info *ns_term_init (Lisp_Object display_name);
 extern void ns_term_shutdown (int sig);
+extern void ns_check_main_thread (void);
 
 #ifdef NS_IMPL_GNUSTEP
 /* In nsfont.m, called from fontset.c.  */

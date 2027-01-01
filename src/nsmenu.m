@@ -901,6 +901,7 @@ ns_menu_show (struct frame *f, int x, int y, int menuflags,
 
   NSTRACE ("ns_menu_show");
 
+  ns_check_main_thread ();
   block_input ();
 
   p.x = x; p.y = y;
@@ -1578,6 +1579,7 @@ ns_popup_dialog (struct frame *f, Lisp_Object header, Lisp_Object contents)
 
   is_question = NILP (header);
   check_window_system (f);
+  ns_check_main_thread ();
 
   p.x = ((int) f->left_pos
 	 + ((int) FRAME_COLUMN_WIDTH (f) * f->text_cols) / 2);

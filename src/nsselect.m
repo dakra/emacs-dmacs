@@ -762,6 +762,7 @@ FOLLOW-TOOLTIP means the same thing it does in `x-begin-drag'.  */)
     signal_error ("Empty pasteboard", pboard);
 
   f = decode_window_system_frame (frame);
+  ns_check_main_thread ();
   pasteboard = [NSPasteboard pasteboardWithName: NSPasteboardNameDrag];
   window = (EmacsWindow *) [FRAME_NS_VIEW (f) window];
 
