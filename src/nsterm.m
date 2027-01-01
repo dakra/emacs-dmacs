@@ -1542,6 +1542,8 @@ ns_focus_frame (struct frame *f, bool noactivate)
 {
   struct ns_display_info *dpyinfo = FRAME_DISPLAY_INFO (f);
 
+  ns_check_main_thread ();
+
   if (dpyinfo->ns_focus_frame != f)
     {
       EmacsView *view = FRAME_NS_VIEW (f);
@@ -1598,6 +1600,7 @@ ns_frame_raise_lower (struct frame *f, bool raise)
 {
   NSTRACE ("ns_frame_raise_lower");
 
+  ns_check_main_thread ();
   if (raise)
     ns_raise_frame (f, YES);
   else
@@ -1723,6 +1726,7 @@ ns_make_frame_visible_invisible (struct frame *f, bool visible)
      External (hook)
    -------------------------------------------------------------------------- */
 {
+  ns_check_main_thread ();
   if (visible)
     ns_make_frame_visible (f);
   else
@@ -1740,6 +1744,7 @@ ns_iconify_frame (struct frame *f)
 
   NSTRACE ("ns_iconify_frame");
   check_window_system (f);
+  ns_check_main_thread ();
   view = FRAME_NS_VIEW (f);
   dpyinfo = FRAME_DISPLAY_INFO (f);
 
@@ -1891,6 +1896,7 @@ ns_set_offset (struct frame *f, int xoff, int yoff, int change_grav)
   if (view == nil)
     return;
 
+  ns_check_main_thread ();
   block_input ();
 
   NSPoint topLeft = compute_offset (f, view, xoff, yoff);
@@ -1918,6 +1924,8 @@ ns_set_window_size (struct frame *f, bool change_gravity,
 
   if (view == nil)
     return;
+
+  ns_check_main_thread ();
 
   NSTRACE_RECT ("current", [window frame]);
   NSTRACE_MSG ("Width:%d Height:%d", width, height);
@@ -5160,6 +5168,15 @@ check_native_fs (void)
 }
 #endif
 
+
+/* Signal an error in a thread other than the main one, where AppKit ends
+   Emacs when it has to make or change a window.  */
+void
+ns_check_main_thread (void)
+{
+  if (![NSThread isMainThread])
+    error ("Only the main thread can make or change a window");
+}
 
 static int
 ns_read_socket_1 (struct terminal *terminal, struct input_event *hold_quit,

@@ -1232,6 +1232,7 @@ DEFUN ("x-create-frame", Fx_create_frame, Sx_create_frame,
   if (EQ (display, Qunbound))
     display = Qnil;
   dpyinfo = check_ns_display_info (display);
+  ns_check_main_thread ();
   kb = dpyinfo->terminal->kboard;
 
   if (!dpyinfo->terminal->name)
@@ -1713,6 +1714,8 @@ nil, it defaults to the selected frame. */)
   (Lisp_Object frame, Lisp_Object ignored)
 {
   struct frame *f = decode_window_system_frame (frame);
+
+  ns_check_main_thread ();
   Lisp_Object font = [FRAME_NS_VIEW (f) showFontPanel];
 
   if (NILP (font))
@@ -1727,6 +1730,7 @@ DEFUN ("ns-popup-color-panel", Fns_popup_color_panel, Sns_popup_color_panel,
      (Lisp_Object frame)
 {
   check_window_system (NULL);
+  ns_check_main_thread ();
   [NSApp orderFrontColorPanel: NSApp];
   return Qnil;
 }
@@ -1801,6 +1805,7 @@ Optional arg DIR-ONLY-P, if non-nil, means choose only directories.  */)
 	   ? nil : [NSString stringWithLispString: init]);
 
   check_window_system (NULL);
+  ns_check_main_thread ();
 
   if (fileDelegate == nil)
     fileDelegate = [EmacsFileDelegate new];
@@ -2226,6 +2231,7 @@ DEFUN ("ns-emacs-info-panel", Fns_emacs_info_panel, Sns_emacs_info_panel,
      (void)
 {
   check_window_system (NULL);
+  ns_check_main_thread ();
   [NSApp orderFrontStandardAboutPanel: nil];
   return Qnil;
 }
@@ -2484,6 +2490,7 @@ In case the execution fails, an error is signaled.  */)
 
   CHECK_STRING (script);
   check_window_system (NULL);
+  ns_check_main_thread ();
 
   block_input ();
 
@@ -3274,6 +3281,7 @@ DEFUN ("x-show-tip", Fx_show_tip, Sx_show_tip, 1, 6, 0,
   CHECK_STRING (string);
   str = SSDATA (string);
   f = decode_window_system_frame (frame);
+  ns_check_main_thread ();
   if (NILP (timeout))
     timeout = Vx_show_tooltip_timeout;
   CHECK_FIXNAT (timeout);
@@ -3769,6 +3777,7 @@ DEFUN ("ns-show-character-palette",
 {
   struct frame *f = SELECTED_FRAME ();
   EmacsView *view = FRAME_NS_VIEW (f);
+  ns_check_main_thread ();
   [NSApp orderFrontCharacterPalette:view];
 
   return Qnil;
@@ -4016,6 +4025,7 @@ DEFUN ("ns-send-items",
        (Lisp_Object items)
 {
   CHECK_LIST (items);
+  ns_check_main_thread ();
 
   NSMutableArray *sent = [NSMutableArray array];
   for (Lisp_Object tail = items; CONSP (tail); tail = XCDR (tail))

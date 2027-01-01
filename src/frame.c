@@ -2723,6 +2723,10 @@ delete_frame (Lisp_Object frame, Lisp_Object force)
   else if (f == haiku_dnd_frame)
     error ("Attempt to delete the drop source frame");
 #endif
+#ifdef HAVE_NS
+  if (FRAME_NS_P (f))
+    ns_check_main_thread ();
+#endif
 
   XSETFRAME (frame, f);
 
@@ -4589,7 +4593,15 @@ list, but are otherwise ignored.  */)
   /* I think this should be done with a hook.  */
 #ifdef HAVE_WINDOW_SYSTEM
   if (FRAME_WINDOW_P (f))
-    gui_set_frame_parameters (f, alist);
+    {
+# ifdef HAVE_NS
+      /* Other parameters have no effect on the window.  */
+      for (Lisp_Object tail = alist; CONSP (tail); tail = XCDR (tail))
+	if (!NILP (Fget (Fcar (XCAR (tail)), Qx_frame_parameter)))
+	  ns_check_main_thread ();
+# endif
+      gui_set_frame_parameters (f, alist);
+    }
   else
 #endif
 #ifdef MSDOS
