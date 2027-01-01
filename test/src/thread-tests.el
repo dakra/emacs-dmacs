@@ -489,4 +489,47 @@
         (should (eq threads-test--var 'local2)))
       (should (eq threads-test--var 'global)))))
 
+(ert-deftest threads-indirect-buffer ()
+  "Buffers that share text stay in step when the threads switch."
+  (skip-unless (featurep 'threads))
+  (dolist (in-base '(t nil))
+    (with-temp-buffer
+      (buffer-enable-undo)
+      (insert "one two")
+      (goto-char 4)
+      (let* ((base (current-buffer))
+             (indirect (make-indirect-buffer
+                        base (generate-new-buffer-name " *indirect*")))
+             (state nil) (result nil) thread)
+        (unwind-protect
+            (progn
+              (with-current-buffer indirect (goto-char 4))
+              (with-current-buffer (if in-base base indirect)
+                (setq thread
+                      (make-thread
+                       (lambda ()
+                         (setq state 'started)
+                         (while (not (eq state 'changed))
+                           (thread-yield))
+                         (insert "|")
+                         (setq result (list (point) (buffer-narrowed-p)
+                                            (buffer-string)))))))
+              (while (not state)
+                (thread-yield))
+              (with-current-buffer (if in-base indirect base)
+                (goto-char (point-min))
+                (insert "ä ")
+                (goto-char (point-max))
+                (insert " three"))
+              (setq state 'changed)
+              (thread-join thread)
+              (should (equal result '(7 nil "ä one| two three")))
+              ;; The thread has exited with its buffer current.
+              (dolist (buffer (list base indirect))
+                (with-current-buffer buffer
+                  (should-not (buffer-narrowed-p))
+                  (should (equal (buffer-string) "ä one| two three")))))
+          (kill-buffer indirect))))))
+
+
 ;;; thread-tests.el ends here
