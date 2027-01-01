@@ -14416,7 +14416,8 @@ user."
 			       (calendar-absolute-from-gregorian
 				(calendar-current-date)))))
 		  (org-funcall-in-calendar #'calendar-forward-day t days)
-		  (let* ((old-map (current-local-map))
+		  (let* ((cal-buffer (current-buffer))
+			 (old-map (current-local-map))
 			 (map (copy-keymap calendar-mode-map))
 			 (minibuffer-local-map
 			  (copy-keymap org-read-date-minibuffer-local-map)))
@@ -14439,11 +14440,15 @@ user."
 			  (setq ans
 				(concat org-ans0 " " (or org-ans1 org-ans2))))
 		      (remove-hook 'post-command-hook 'org-read-date-display)
-		      (use-local-map old-map)
+		      ;; The calendar can be killed during the prompt.
+		      (when (buffer-live-p cal-buffer)
+			(with-current-buffer cal-buffer
+			  (use-local-map old-map)))
 		      (when org-read-date-overlay
 			(delete-overlay org-read-date-overlay)
 			(setq org-read-date-overlay nil)))))
-	      (bury-buffer calendar-buffer)
+	      (when (get-buffer calendar-buffer)
+		(bury-buffer calendar-buffer))
 	      (when cal-frame
 		(delete-frame cal-frame)
 		(select-frame-set-input-focus cur-frame))))))

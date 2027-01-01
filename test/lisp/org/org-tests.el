@@ -113,4 +113,18 @@ The parsed elements must end where the buffer does."
             (should (= (org-element-end element) (point-max)))
             (setq element (org-element-parent element))))))))
 
+(ert-deftest org-tests-read-date-killed-calendar ()
+  "Kill the calendar while `org-read-date' prompts.
+It must return the date and not change the keymap of another buffer."
+  (let ((org-read-date-popup-calendar t)
+        buffer map)
+    (cl-letf (((symbol-function 'read-string)
+               (lambda (&rest _)
+                 (kill-buffer calendar-buffer)
+                 (setq buffer (current-buffer)
+                       map (current-local-map))
+                 "2012-03-29")))
+      (should (equal (org-read-date) "2012-03-29")))
+    (should (eq (with-current-buffer buffer (current-local-map)) map))))
+
 ;;; org-tests.el ends here
