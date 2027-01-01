@@ -30,6 +30,4 @@ extern int xg_select (int, fd_set *, fd_set *, fd_set *,
 extern void suppress_xg_select (void);
 extern void release_xg_select (void);
 
-extern void release_select_lock (void);
-
 #endif /* XGSELECT_H */
