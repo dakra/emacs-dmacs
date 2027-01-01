@@ -7742,8 +7742,8 @@ process has been transmitted to the serial port.  */)
      the processes can be reaped when they exit, so that the operating
      system's process table is not cluttered by zombies.
 
-   - the local variable PID in Fcall_process, call_process_cleanup and
-     call_process_kill, for synchronous subprocesses.
+   - the struct synch_process of each call of call_process, for
+     synchronous subprocesses.
      record_unwind_protect is used to make sure this process is not
      forgotten: if the user interrupts call-process and the child
      process refuses to exit immediately even with two C-g's,

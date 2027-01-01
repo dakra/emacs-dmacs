@@ -71,6 +71,7 @@ extern char **environ;
 #include "commands.h"
 #include "buffer.h"
 #include "coding.h"
+#include "dispextern.h"
 #include <epaths.h>
 #include "process.h"
 #include "syssignal.h"
@@ -99,26 +100,6 @@ extern char **environ;
 /* Pattern used by call-process-region to make temp files.  */
 static Lisp_Object Vtemp_file_name_pattern;
 
-/* The next two variables are used while record-unwind-protect is in place
-   during call-process for a subprocess for which record_deleted_pid has
-   not yet been called.  At other times, synch_process_pid is zero and
-   synch_process_tempfile's contents are irrelevant.  Doing this via static
-   C variables is more convenient than putting them into the arguments
-   of record-unwind-protect, as they need to be updated at randomish
-   times in the code, and Lisp cannot always store these values as
-   Emacs integers.  It's safe to use static variables here, as the
-   code is never invoked reentrantly.  */
-
-/* If nonzero, a process-ID that has not been reaped.  */
-static pid_t synch_process_pid;
-
-/* If a string, the name of a temp file that has not been removed.  */
-#ifdef MSDOS
-static Lisp_Object synch_process_tempfile;
-#else
-# define synch_process_tempfile make_fixnum (0)
-#endif
-
 /* Indexes of file descriptors that need closing on call_process_kill.  */
 enum
   {
@@ -132,6 +113,27 @@ enum
     /* A bound on the number of file descriptors.  */
     CALLPROC_FDS
   };
+
+/* What the functions that clean up after call_process need to know.
+   Each call has its own, as several threads can be in call_process.
+   It is on the C stack, where the garbage collector finds the Lisp
+   objects.  */
+struct synch_process
+{
+  /* If nonzero, a process-ID that has not been reaped, and for which
+     record_deleted_pid has not yet been called.  */
+  pid_t pid;
+
+  /* The file descriptors that need closing, or -1.  */
+  int fd[CALLPROC_FDS];
+
+  /* If a string, the name of a temp file that has not been removed.
+     Only MS-DOS uses this.  */
+  Lisp_Object tempfile;
+
+  /* The buffer to make current again.  */
+  Lisp_Object buffer;
+};
 
 static Lisp_Object call_process (ptrdiff_t, Lisp_Object *, int, specpdl_ref);
 
@@ -221,44 +223,162 @@ delete_temp_file (Lisp_Object name)
 static void
 call_process_kill (void *ptr)
 {
-  int *callproc_fd = ptr;
+  struct synch_process *synch = ptr;
+  int *callproc_fd = synch->fd;
   int i;
   for (i = 0; i < CALLPROC_FDS; i++)
     if (0 <= callproc_fd[i])
       emacs_close (callproc_fd[i]);
 
-  if (synch_process_pid)
+  if (synch->pid)
     {
       struct Lisp_Process proc;
       proc.alive = 1;
-      proc.pid = synch_process_pid;
-      record_kill_process (&proc, synch_process_tempfile);
-      synch_process_pid = 0;
+      proc.pid = synch->pid;
+      record_kill_process (&proc, synch->tempfile);
+      synch->pid = 0;
     }
-  else if (STRINGP (synch_process_tempfile))
-    delete_temp_file (synch_process_tempfile);
+  else if (STRINGP (synch->tempfile))
+    delete_temp_file (synch->tempfile);
 }
+
+/* Return true if other threads can run while the current thread waits for
+   a synchronous subprocess.  The main thread does not let them, as much
+   code relies on nothing else running during call-process.  Redisplay
+   relies on it, too.  */
+
+static bool
+call_process_unlocked_p (void)
+{
+#ifdef WINDOWSNT
+  /* The emulations of 'read' and 'waitpid' need the global lock.  */
+  return false;
+#else
+  return !main_thread_p (current_thread) && !redisplaying_p;
+#endif
+}
+
+struct output_read
+{
+  int fd;
+  char *buf;
+  ptrdiff_t nbyte;
+  ptrdiff_t nread;
+};
+
+static void
+read_output (void *ptr)
+{
+  struct output_read *r = ptr;
+  r->nread = emacs_read (r->fd, r->buf, r->nbyte);
+}
+
+/* Like emacs_read_quit, for the output of a synchronous subprocess that
+   goes to the current buffer.  Other threads that run meanwhile can
+   change that buffer, but point stays after the same character.  If they
+   kill the buffer, this signals an error, or returns with another
+   current buffer.  */
+
+static ptrdiff_t
+call_process_read (int fd, char *buf, ptrdiff_t nbyte)
+{
+  if (!call_process_unlocked_p ())
+    return emacs_read_quit (fd, buf, nbyte);
+
+  maybe_quit ();
+
+  struct buffer *buffer = current_buffer;
+  bool multibyte = !NILP (BVAR (buffer, enable_multibyte_characters));
+  Lisp_Object pt = build_marker (buffer, PT, PT_BYTE);
+  struct output_read r = { .fd = fd, .buf = buf, .nbyte = nbyte };
+  thread_call_unlocked (read_output, &r);
+
+  if (current_buffer == buffer)
+    {
+      if (multibyte != !NILP (BVAR (buffer, enable_multibyte_characters)))
+	error ("Buffer representation changed by another thread");
+      /* 'buffer-swap-text' moves the marker to the other buffer.  */
+      if (XMARKER (pt)->buffer == buffer
+	  && BEGV <= marker_position (pt) && marker_position (pt) <= ZV)
+	TEMP_SET_PT_BOTH (marker_position (pt), marker_byte_position (pt));
+    }
+  detach_marker (pt);
+
+  return r.nread;
+}
+
+#ifndef MSDOS
+
+# ifdef WNOWAIT
+/* Wait until the process whose ID is at PTR exits, but do not reap it:
+   the caller still needs the ID if thread_call_unlocked signals an
+   error.  */
+
+static void
+wait_for_exit (void *ptr)
+{
+  pid_t *pid = ptr;
+  siginfo_t info;
+  while (waitid (P_PID, *pid, &info, WEXITED | WNOWAIT) < 0
+	 && errno == EINTR)
+    continue;
+}
+# endif
+
+/* Like wait_for_termination.  */
+
+static bool
+call_process_wait (pid_t pid, int *status, bool interruptible)
+{
+# ifdef WNOWAIT
+  if (call_process_unlocked_p ())
+    {
+      Lisp_Object coding_system = Vlast_coding_system_used;
+      thread_call_unlocked (wait_for_exit, &pid);
+      Vlast_coding_system_used = coding_system;
+    }
+# endif
+  return wait_for_termination (pid, status, interruptible);
+}
+
+#endif	/* !MSDOS */
 
 /* Clean up when exiting Fcall_process: restore the buffer, and
    kill the subsidiary process group if the process still exists.  */
 
 static void
-call_process_cleanup (Lisp_Object buffer)
+call_process_cleanup (void *ptr)
 {
-  Fset_buffer (buffer);
+  struct synch_process *synch = ptr;
+
+  /* Another thread can have killed the buffer.  */
+  set_buffer_if_live (synch->buffer);
 
 #ifndef MSDOS
-  if (synch_process_pid)
+  if (synch->pid)
     {
-      kill (-synch_process_pid, SIGINT);
-      message1 ("Waiting for process to die...(type C-g again to kill it instantly)");
+      /* C-g is for the main thread, so it cannot kill the process of
+	 another one.  */
+      bool main_p = main_thread_p (current_thread);
+
+      kill (-synch->pid, SIGINT);
+      if (main_p)
+	message1 ("Waiting for process to die...(type C-g again to kill it instantly)");
+      else if (0 <= synch->fd[CALLPROC_PIPEREAD])
+	{
+	  /* A process that waits to write to a full pipe would never
+	     exit.  */
+	  emacs_close (synch->fd[CALLPROC_PIPEREAD]);
+	  synch->fd[CALLPROC_PIPEREAD] = -1;
+	}
 
       /* This will quit on C-g.  */
-      bool wait_ok = wait_for_termination (synch_process_pid, NULL, true);
-      synch_process_pid = 0;
-      message1 (wait_ok
-		? "Waiting for process to die...done"
-		: "Waiting for process to die...internal error");
+      bool wait_ok = call_process_wait (synch->pid, NULL, true);
+      synch->pid = 0;
+      if (main_p)
+	message1 (wait_ok
+		  ? "Waiting for process to die...done"
+		  : "Waiting for process to die...internal error");
     }
 #endif	/* !MSDOS */
 }
@@ -309,6 +429,9 @@ Otherwise it waits for PROGRAM to terminate
 and returns a numeric exit status or a signal description string.
 If you quit, the process is killed with SIGINT, or SIGKILL if you quit again.
 
+In a thread other than the main one, other threads can run while this
+function waits for PROGRAM.
+
 The process runs in `default-directory' if that is local (as
 determined by `unhandled-file-name-directory'), or "~" otherwise.  If
 you want to run a process in a remote directory use `process-file'.
@@ -358,7 +481,8 @@ call_process (ptrdiff_t nargs, Lisp_Object *args, int filefd,
   Lisp_Object buffer, current_dir, path;
   bool display_p;
   int fd0;
-  int callproc_fd[CALLPROC_FDS];
+  struct synch_process synch = { .pid = 0, .tempfile = Qnil };
+  int *callproc_fd = synch.fd;
   int status;
   ptrdiff_t i;
   specpdl_ref count = SPECPDL_INDEX ();
@@ -382,9 +506,6 @@ call_process (ptrdiff_t nargs, Lisp_Object *args, int filefd,
   /* Set to the return value of Ffind_operation_coding_system.  */
   Lisp_Object coding_systems;
   bool discard_output;
-
-  if (synch_process_pid)
-    error ("call-process invoked recursively");
 
   /* Qt denotes that Ffind_operation_coding_system is not yet called.  */
   coding_systems = Qt;
@@ -511,10 +632,7 @@ call_process (ptrdiff_t nargs, Lisp_Object *args, int filefd,
 
   for (i = 0; i < CALLPROC_FDS; i++)
     callproc_fd[i] = -1;
-#ifdef MSDOS
-  synch_process_tempfile = make_fixnum (0);
-#endif
-  record_unwind_protect_ptr (call_process_kill, callproc_fd);
+  record_unwind_protect_ptr (call_process_kill, &synch);
 
   /* Search for program; barf if not found.  */
   {
@@ -569,7 +687,7 @@ call_process (ptrdiff_t nargs, Lisp_Object *args, int filefd,
       if (!*tempfile)
 	report_file_error ("Opening process output file", Qnil);
       output_file = build_string (tempfile);
-      synch_process_tempfile = output_file;
+      synch.tempfile = output_file;
     }
 #endif
 
@@ -666,7 +784,8 @@ call_process (ptrdiff_t nargs, Lisp_Object *args, int filefd,
   /* Do the unwind-protect now, even though the pid is not known, so
      that no storage allocation is done in the critical section.
      The actual PID will be filled in during the critical section.  */
-  record_unwind_protect (call_process_cleanup, Fcurrent_buffer ());
+  synch.buffer = Fcurrent_buffer ();
+  record_unwind_protect_ptr (call_process_cleanup, &synch);
 
 #ifndef MSDOS
 
@@ -681,7 +800,7 @@ call_process (ptrdiff_t nargs, Lisp_Object *args, int filefd,
 
   if (pid > 0)
     {
-      synch_process_pid = pid;
+      synch.pid = pid;
 
       if (FIXNUMP (buffer))
 	{
@@ -693,7 +812,7 @@ call_process (ptrdiff_t nargs, Lisp_Object *args, int filefd,
 	      record_deleted_pid (pid, args[1]);
 	      clear_unwind_protect (tempfile_index);
 	    }
-	  synch_process_pid = 0;
+	  synch.pid = 0;
 	}
     }
 
@@ -776,6 +895,7 @@ call_process (ptrdiff_t nargs, Lisp_Object *args, int filefd,
       struct coding_system saved_coding = process_coding;
       ptrdiff_t prepared_pos = 0; /* prepare_to_modify_buffer was last
                                      called here.  */
+      struct buffer *output_buffer = current_buffer;
 
       while (1)
 	{
@@ -785,8 +905,8 @@ call_process (ptrdiff_t nargs, Lisp_Object *args, int filefd,
 	  nread = carryover;
 	  while (nread < bufsize - 1024)
 	    {
-	      int this_read = emacs_read_quit (fd0, buf + nread,
-					       bufsize - nread);
+	      int this_read = call_process_read (fd0, buf + nread,
+						 bufsize - nread);
 
 	      if (this_read < 0)
 		goto give_up;
@@ -803,6 +923,11 @@ call_process (ptrdiff_t nargs, Lisp_Object *args, int filefd,
 	      if (display_on_the_fly)
 		break;
 	    }
+
+	  /* Discard output for a buffer that another thread killed.  */
+	  if (current_buffer != output_buffer)
+	    nread = carryover = 0;
+
           /* CHANGE FUNCTIONS
              For each iteration of the enclosing while (1) loop which
              yields data (i.e. nread > 0), before- and
@@ -822,10 +947,10 @@ call_process (ptrdiff_t nargs, Lisp_Object *args, int filefd,
              signal_after_change hasn't.  A continue statement
              restarts the enclosing while (1) loop.  A second,
              unwanted, call to `prepare_to_modify_buffer' is inhibited
-	     by the test prepared_pos < PT.  The data are inserted
+	     by the test prepared_pos != PT.  The data are inserted
              again, and this time signal_after_change gets called,
              balancing the previous call to prepare_to_modify_buffer.  */
-          if ((prepared_pos < PT) && nread)
+          if (prepared_pos != PT && nread)
             {
               prepare_to_modify_buffer (PT, PT, NULL);
               prepared_pos = PT;
@@ -889,6 +1014,7 @@ call_process (ptrdiff_t nargs, Lisp_Object *args, int filefd,
 		memcpy (buf, process_coding.carryover,
 			process_coding.carryover_bytes);
 	    }
+	  prepared_pos = 0;
 
 	  if (process_coding.mode & CODING_MODE_LAST_BLOCK)
 	    break;
@@ -913,7 +1039,7 @@ call_process (ptrdiff_t nargs, Lisp_Object *args, int filefd,
       Vlast_coding_system_used = CODING_ID_NAME (process_coding.id);
       /* If the caller required, let the buffer inherit the
 	 coding-system used to decode the process output.  */
-      if (inherit_process_coding_system)
+      if (inherit_process_coding_system && current_buffer == output_buffer)
 	calln (Qafter_insert_file_set_buffer_file_coding_system,
 	       make_fixnum (total_read));
     }
@@ -921,12 +1047,12 @@ call_process (ptrdiff_t nargs, Lisp_Object *args, int filefd,
   bool wait_ok = true;
 #ifndef MSDOS
   /* Wait for it to terminate, unless it already has.  */
-  wait_ok = wait_for_termination (pid, &status, fd0 < 0);
+  wait_ok = call_process_wait (pid, &status, fd0 < 0);
 #endif
 
   /* Don't kill any children that the subprocess may have left behind
      when exiting.  */
-  synch_process_pid = 0;
+  synch.pid = 0;
 
   SAFE_FREE_UNBIND_TO (count, Qnil);
 
@@ -2087,11 +2213,6 @@ syms_of_callproc (void)
   Vtemp_file_name_pattern = build_string ("emXXXXXX");
 #endif
   staticpro (&Vtemp_file_name_pattern);
-
-#ifdef MSDOS
-  synch_process_tempfile = make_fixnum (0);
-  staticpro (&synch_process_tempfile);
-#endif
 
   DEFVAR_LISP ("shell-file-name", Vshell_file_name,
 	       doc: /* File name to load inferior shells from.

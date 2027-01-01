@@ -402,6 +402,23 @@ user types another @kbd{C-g}, that kills the subprocess instantly with
 @code{SIGKILL} and quits immediately (except on MS-DOS, where killing
 other processes doesn't work).  @xref{Quitting}.
 
+@cindex synchronous subprocess, in a thread
+  When the main thread waits for a synchronous subprocess, nothing else
+runs in Emacs.  When another thread waits for one, the other threads
+continue, so that the user can go on working (@pxref{Threads}).  This
+works if @code{(featurep 'threads 'call-process)} returns
+non-@code{nil}, which it does not on MS-Windows.  The other threads can
+change the buffer that receives the output.  The output is still
+inserted at one place, even if they move point.
+
+  Another thread can cause an error in the thread that waits, with
+@code{thread-signal} or by killing its current buffer.  The error also
+kills the subprocess with @code{SIGINT}.  This happens when the
+subprocess next writes output to the buffer.  If it does not write any,
+or if its output does not go to a buffer, the error comes only after the
+subprocess has terminated.  A subprocess that a thread waits for keeps
+running when Emacs exits.
+
   The synchronous subprocess functions return an indication of how the
 process terminated.
 

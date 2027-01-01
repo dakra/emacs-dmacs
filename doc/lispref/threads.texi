@@ -18,8 +18,10 @@ correct programs should not rely on cooperative threading.
   Currently, thread switching will occur upon explicit request via
 @code{thread-yield}, when waiting for keyboard input or for process
 output from asynchronous processes (e.g., during
-@code{accept-process-output}), or during blocking operations relating
-to threads, such as mutex locking or @code{thread-join}.
+@code{accept-process-output}), when a thread other than the main one
+waits for a synchronous process (@pxref{Synchronous Processes}), or
+during blocking operations relating to threads, such as mutex locking or
+@code{thread-join}.
 
   Emacs Lisp provides primitives to create and control threads, and
 also to create and control mutexes and condition variables, useful for
