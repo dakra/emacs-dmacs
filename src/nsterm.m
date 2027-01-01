@@ -6990,6 +6990,10 @@ not_in_argv (NSString *arg)
                   ns_send_appdefined (result);
                 }
             }
+          else
+            /* Interrupted by a signal, or another thread closed a
+               descriptor.  Let wait_reading_process_output try again.  */
+            ns_send_appdefined (-1);
           waiting = 1;
         }
     }
