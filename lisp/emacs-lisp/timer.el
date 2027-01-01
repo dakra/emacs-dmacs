@@ -53,7 +53,9 @@
   ;; want to run at specific integral multiples of `repeat-delay'.  We
   ;; then have to recompute this (because the machine may have gone to
   ;; sleep, etc).
-  integral-multiple)
+  integral-multiple
+  ;; The thread that runs the timer, or nil for the main thread.
+  thread)
 
 (defun timer-create ()
   ;; BEWARE: This is not an eta-redex, because `timer--create' is inlinable
@@ -64,9 +66,9 @@
 (defun timerp (object)
   "Return t if OBJECT is a timer."
   (and (vectorp object)
-       ;; Timers are now ten elements, but old .elc code may have
+       ;; Timers are now eleven elements, but old .elc code may have
        ;; shorter versions of `timer-create'.
-       (<= 9 (length object) 10)))
+       (<= 9 (length object) 11)))
 
 (defsubst timer--check (timer)
   (or (timerp timer) (signal 'wrong-type-argument (list #'timerp timer))))
@@ -195,6 +197,8 @@ SECS may be a fraction."
             reuse-cell)
       (setf (timer--triggered timer) triggered-p)
       (setf (timer--idle-delay timer) idle)
+      (when (featurep 'threads)
+        (thread--wake-main))
       nil))))
 
 (defun timer-activate (timer &optional triggered-p reuse-cell)
@@ -476,6 +480,14 @@ This function returns a timer object which you can use in `cancel-timer'."
 (defvar with-timeout-timers nil
   "List of all timers used by currently pending `with-timeout' calls.")
 
+(defun timer--run-in-current-thread (timer)
+  "Make the current thread run TIMER instead of the main one.
+Return TIMER."
+  (when (featurep 'threads)
+    (unless (eq (current-thread) main-thread)
+      (setf (timer--thread timer) (current-thread))))
+  timer)
+
 (defmacro with-timeout (list &rest body)
   "Run BODY, but if it doesn't finish in SECONDS seconds, give up.
 If we give up, we run the TIMEOUT-FORMS and return the value of the last one.
@@ -491,8 +503,10 @@ be detected.
     `(let ((-with-timeout-value-
             (catch ',timeout
               (let* ((-with-timeout-timer-
-                      (run-with-timer ,seconds nil
-                                      (lambda () (throw ',timeout ',timeout))))
+                      (timer--run-in-current-thread
+                       (run-with-timer ,seconds nil
+                                       (lambda ()
+                                         (throw ',timeout ',timeout)))))
                      (with-timeout-timers
                          (cons -with-timeout-timer- with-timeout-timers)))
                 (unwind-protect

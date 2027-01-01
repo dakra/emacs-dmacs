@@ -1756,6 +1756,23 @@ running_in_main_thread (int sig)
 
 #endif
 
+/* Interrupt the main thread if it waits for input, so that it computes
+   again how long to wait.  */
+void
+wake_main_thread (void)
+{
+#ifdef HAVE_NS
+  if (x_display_list)
+    {
+      ns_wake_from_signal ();
+      return;
+    }
+#endif
+#ifdef FORWARD_SIGNAL_TO_MAIN_THREAD
+  pthread_kill (main_thread_id, SIGCHLD);
+#endif
+}
+
 /* SIG has arrived at the current process.  Deliver it to the main
    thread, which should handle it with HANDLER.  (Delivering the
    signal to some other thread might not work if the other thread is

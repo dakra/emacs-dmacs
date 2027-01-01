@@ -548,6 +548,62 @@ Programs that Emacs starts would ignore that signal then."
     (call-process "sh" nil t nil "-c" "kill -INT $$; echo alive")
     (should (equal (buffer-string) ""))))
 
+(ert-deftest threads-timer-during-join ()
+  "A timer runs while the main thread waits for another thread."
+  (skip-unless (featurep 'threads))
+  (let* ((limit (time-add nil 5))
+         ran
+         (thread (make-thread (lambda ()
+                                (run-at-time 0.1 nil (lambda () (setq ran t)))
+                                (while (not (or ran (time-less-p limit nil)))
+                                  (sleep-for 0.05))))))
+    (thread-join thread)
+    (should ran)))
+
+(ert-deftest threads-timer-in-main-thread ()
+  "The main thread runs the timers, also one that another thread sets."
+  (skip-unless (featurep 'threads))
+  (let (ran)
+    (run-at-time 0.05 nil (lambda () (push (current-thread) ran)))
+    (make-thread (lambda ()
+                   (sleep-for 0.2)
+                   (run-at-time 0 nil
+                                (lambda () (push (current-thread) ran)))))
+    (sleep-for 0.7)
+    (should (equal ran (list main-thread main-thread)))))
+
+(ert-deftest threads-with-timeout ()
+  "A thread runs the timer of its own `with-timeout'."
+  (skip-unless (featurep 'threads))
+  (let (result)
+    (make-thread (lambda ()
+                   (setq result (with-timeout (0.05 'timeout)
+                                  (sleep-for 0.5)
+                                  'late))))
+    (sleep-for 0.2)
+    (should (eq result 'timeout))))
+
+(ert-deftest threads-timer-behind-other-timer ()
+  "The main thread notices a timer that is not the first one."
+  (skip-unless (featurep 'threads))
+  (let* (delay
+         (other (make-thread #'ignore))
+         (timer (run-at-time 0.1 nil #'ignore)))
+    ;; The main thread does not run this one.
+    (setf (timer--thread timer) other)
+    (make-thread (lambda ()
+                   (sleep-for 0.3)
+                   (let ((start (float-time)))
+                     (run-at-time 0 nil
+                                  (lambda ()
+                                    (setq delay (- (float-time) start)))))))
+    (unwind-protect
+        (progn
+          (sleep-for 2)
+          (should delay)
+          (should (< delay 1)))
+      (cancel-timer timer))))
+
 (ert-deftest threads-quit-main-thread ()
   "A quit ends what the waiting main thread does, not what runs."
   (skip-unless (featurep 'threads))

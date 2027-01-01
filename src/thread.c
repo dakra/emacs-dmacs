@@ -697,12 +697,14 @@ really_call_select (void *arg)
   block_interrupt_signal (&oldset);
 #if (defined FORWARD_SIGNAL_TO_MAIN_THREAD			\
      && (!defined HAVE_ANDROID || defined ANDROID_STUBIFY))
-  /* A fatal signal would be lost if it arrived before pselect waits, as
-     its handler only records it from now on.  */
+  /* Another thread can call wake_main_thread as soon as the lock is free.
+     Its signal would be lost if it arrived before pselect waits, as would
+     a fatal signal, whose handler only records it from now on.  */
   if (main_thread_p (self) && !sa->sigmask)
     {
       sigset_t blocked;
       sigemptyset (&blocked);
+      sigaddset (&blocked, SIGCHLD);
       sigaddset (&blocked, SIGTERM);
       sigaddset (&blocked, SIGHUP);
       pthread_sigmask (SIG_BLOCK, &blocked, 0);
@@ -1061,6 +1063,16 @@ DEFUN ("current-thread", Fcurrent_thread, Scurrent_thread, 0, 0, 0,
   return result;
 }
 
+DEFUN ("thread--wake-main", Fthread__wake_main, Sthread__wake_main, 0, 0, 0,
+       doc: /* Make the main thread check the timers again if it waits for input.
+Do nothing in the main thread itself.  */)
+  (void)
+{
+  if (!main_thread_p (current_thread))
+    wake_main_thread ();
+  return Qnil;
+}
+
 DEFUN ("thread-name", Fthread_name, Sthread_name, 1, 1, 0,
        doc: /* Return the name of the THREAD.
 The name is the same object that was passed to `make-thread'.  */)
@@ -1374,6 +1386,7 @@ syms_of_threads (void)
       defsubr (&Sthread_yield);
       defsubr (&Smake_thread);
       defsubr (&Scurrent_thread);
+      defsubr (&Sthread__wake_main);
       defsubr (&Sthread_name);
       defsubr (&Sthread_signal);
       defsubr (&Sthread_live_p);

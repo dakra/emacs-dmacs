@@ -4753,16 +4753,23 @@ timer_resume_idle (void)
    ...).  Each element has the form (FUN . ARGS).  */
 Lisp_Object pending_funcalls;
 
-/* Return the value of TIMER if it is a valid timer, an invalid struct
-   timespec otherwise.  */
+/* Return the value of TIMER if it is a valid timer that the current
+   thread runs, an invalid struct timespec otherwise.  The main thread
+   runs all timers but those of 'with-timeout' in another thread.  */
 static struct timespec
 decode_timer (Lisp_Object timer)
 {
   Lisp_Object *vec;
 
-  if (! (VECTORP (timer) && ASIZE (timer) == 10))
+  if (! (VECTORP (timer) && ASIZE (timer) == 11))
     return invalid_timespec ();
   vec = XVECTOR (timer)->contents;
+  if (NILP (vec[10])
+      ? (!main_thread_p (current_thread)
+	 /* While it waits in 'thread-join', for example, it cannot.  */
+	 && !XTHREAD (Vmain_thread)->wait_condvar)
+      : !(THREADP (vec[10]) && XTHREAD (vec[10]) == current_thread))
+    return invalid_timespec ();
   if (! NILP (vec[0]))
     return invalid_timespec ();
   if (! FIXNUMP (vec[2]))
@@ -4787,7 +4794,7 @@ static struct timespec
 timer_check_2 (Lisp_Object timers, Lisp_Object idle_timers)
 {
   /* First run the code that was delayed.  */
-  while (CONSP (pending_funcalls))
+  while (CONSP (pending_funcalls) && main_thread_p (current_thread))
     {
       Lisp_Object funcall = XCAR (pending_funcalls);
       pending_funcalls = XCDR (pending_funcalls);
