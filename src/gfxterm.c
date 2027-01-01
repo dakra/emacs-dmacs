@@ -1632,6 +1632,15 @@ gfx_update_begin (struct frame *f)
           gfx_drv->fill_rect (f, 0, y0, FRAME_PIXEL_WIDTH (f),
                               FRAME_PIXEL_HEIGHT (f) - y0,
                               gfx_background_color (f));
+          /* The strip can contain the divider above the minibuffer, which
+             redisplay draws before the update.  */
+          struct window *root = XWINDOW (FRAME_ROOT_WINDOW (f));
+          int divider = WINDOW_BOTTOM_DIVIDER_WIDTH (root);
+          int y1 = WINDOW_BOTTOM_EDGE_Y (root);
+          if (divider > 0 && y0 < y1)
+            gfx_draw_window_divider (root, WINDOW_LEFT_EDGE_X (root),
+                                     WINDOW_RIGHT_EDGE_X (root),
+                                     y1 - divider, y1);
         }
       st->last_mini_height = mh;
     }

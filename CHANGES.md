@@ -47,6 +47,9 @@ branch `dmacs`.
   radius of `gpu-child-frame-corner-radius` pixels, and their border follows
   them.  What is below shows through the corners.  The frame parameter
   `corner-radius` sets the radius of a single child frame.
+- **Draw the divider above the minibuffer when it shrinks**: the bottom
+  divider of the windows above the minibuffer no longer stays in the color
+  of the background after the minibuffer got smaller.
 - **Metal: draw box-drawing characters from their cell**:
   box-drawing characters, block elements, braille patterns and the
   powerline separators are drawn by the backend to fill their character
