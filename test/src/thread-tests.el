@@ -560,6 +560,23 @@ Programs that Emacs starts would ignore that signal then."
     (thread-join thread)
     (should ran)))
 
+(ert-deftest threads-process-end ()
+  "A thread notices the end of its processes."
+  (skip-unless (and (featurep 'threads) (executable-find "true")))
+  (let ((ended 0))
+    (make-thread
+     (lambda ()
+       (dotimes (_ 100)
+         (let ((process (make-process :name "true" :command '("true")
+                                      :connection-type 'pipe :noquery t)))
+           (while (process-live-p process)
+             (accept-process-output process)))
+         (setq ended (1+ ended)))))
+    (with-timeout (30)
+      (while (< ended 100)
+        (sleep-for 0.05)))
+    (should (= ended 100))))
+
 (ert-deftest threads-timer-in-main-thread ()
   "The main thread runs the timers, also one that another thread sets."
   (skip-unless (featurep 'threads))

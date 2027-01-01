@@ -2474,6 +2474,12 @@ create_process (Lisp_Object process, char **new_argv, Lisp_Object current_dir)
   /* Stop blocking in the parent.  */
   unblock_child_signal (&oldset);
   unblock_input ();
+#ifdef FORWARD_SIGNAL_TO_MAIN_THREAD
+  /* The signal was blocked only in this thread.  If the process ended
+     before P->pid was set, the main thread has ignored its signal.  */
+  if (!main_thread_p (current_thread))
+    raise (SIGCHLD);
+#endif
 
   /* Environment block no longer needed.  */
   unbind_to (count, Qnil);
