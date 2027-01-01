@@ -1024,6 +1024,11 @@ branch `dmacs`.
   on Wayland, making a frame does not hang Emacs while a thread waits.
 - **X with GTK 3: Let threads wait while a menu is open**:
   closing a menu does not abort Emacs when a thread handled an error meanwhile.
+- **Refresh the VC state in a thread after an automatic revert**:
+  Auto Revert mode reverts the buffer at once and computes the version control
+  state for the mode line in the background.  Emacs does not stop when another
+  program changes many open files.  Remote files and symbolic links are
+  refreshed as before.
 
 ## Documentation
 

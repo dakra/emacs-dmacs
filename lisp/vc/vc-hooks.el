@@ -937,12 +937,15 @@ current, and kill the buffer that visits the link."
 (defun vc-default-find-file-hook (_backend)
   nil)
 
-(defun vc-refresh-state ()
+(defun vc-refresh-state (&optional properties)
   "Refresh the VC state of the current buffer's file.
 
 This command is more thorough than `vc-state-refresh', in that it
 also supports switching a back-end or removing the file from VC.
-In the latter case, VC mode is deactivated for this buffer."
+In the latter case, VC mode is deactivated for this buffer.
+
+From Lisp, PROPERTIES is a property list with per-file properties that
+are known to be current.  They are used instead of asking the back-end."
   (interactive)
   ;; Recompute whether file is version controlled,
   ;; if user has killed the buffer and revisited.
@@ -950,6 +953,10 @@ In the latter case, VC mode is deactivated for this buffer."
     (setq vc-mode nil))
   (when buffer-file-name
     (vc-file-clearprops buffer-file-name)
+    (when properties
+      (setplist (intern (expand-file-name buffer-file-name)
+                        vc-file-prop-obarray)
+                properties))
     ;; FIXME: Why use a hook?  Why pass it buffer-file-name?
     (add-hook 'vc-mode-line-hook #'vc-mode-line nil t)
     (cond*

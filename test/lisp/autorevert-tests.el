@@ -866,6 +866,254 @@ Set modified file time in order to trigger auto-revert."
 (auto-revert--deftest-remote auto-revert-test08-auto-revert-inhibit-auto-revert
   "Check the power of `inhibit-auto-revert' on a remote file.")
 
+;; The VC state is computed in a thread.  These tests call
+;; `auto-revert-handler' themselves, so that they do not depend on file
+;; notifications.
+
+(defmacro auto-revert-test--with-git (&rest body)
+  "Evaluate BODY in a new Git repository, and kill the buffers of its files.
+The files \"a\" to \"d\" are committed in it."
+  (declare (indent 0) (debug t))
+  `(ert-with-temp-directory dir
+     (let ((default-directory (file-name-as-directory (file-truename dir)))
+           (process-environment
+            (append '("GIT_AUTHOR_NAME=A" "GIT_AUTHOR_EMAIL=a@example.com"
+                      "GIT_COMMITTER_NAME=C" "GIT_COMMITTER_EMAIL=c@example.com")
+                    process-environment)))
+       (auto-revert-test--git "init" "-q")
+       (dolist (file '("a" "b" "c" "d"))
+         (write-region "old\n" nil file nil 'silent))
+       (auto-revert-test--git "add" ".")
+       (auto-revert-test--git "commit" "-qm" "First")
+       (unwind-protect
+           (progn ,@body)
+         (auto-revert-test--wait-for-vc)
+         (dolist (buffer (buffer-list))
+           (when (string-prefix-p default-directory
+                                  (or (buffer-file-name buffer) ""))
+             (with-current-buffer buffer (set-buffer-modified-p nil))
+             (kill-buffer buffer)))))))
+
+(defun auto-revert-test--git (&rest args)
+  "Run Git with ARGS and return its exit status."
+  (apply #'call-process "git" nil nil nil args))
+
+(defun auto-revert-test--vc-revert (file text)
+  "Write TEXT to FILE behind the back of Emacs and revert its buffer.
+Return the buffer."
+  (with-current-buffer (find-file-noselect file)
+    (setq-local auto-revert-mode t)
+    (write-region text nil file nil 'silent)
+    (set-file-times file (time-add (visited-file-modtime) 2))
+    (auto-revert-handler)
+    (should (equal (buffer-string) text))
+    (current-buffer)))
+
+(defun auto-revert-test--wait-for-vc ()
+  "Wait until no VC state is computed in the background."
+  (with-timeout (20 (ert-fail "The VC state did not arrive"))
+    (while auto-revert--vc-queue
+      (sleep-for 0.01))))
+
+(defun auto-revert-test--vc-info (buffer)
+  "Return what is known about the VC state of BUFFER, without asking Git."
+  (with-current-buffer buffer
+    (cons vc-mode
+          (mapcar (lambda (property)
+                    (vc-file-getprop buffer-file-name property))
+                  '(vc-backend vc-state vc-working-revision
+                               vc-git-symbolic-ref)))))
+
+(defun auto-revert-test--vc-check (buffer)
+  "Check that the VC state of BUFFER is what `vc-refresh-state' finds.
+Return the state."
+  (let ((info (auto-revert-test--vc-info buffer)))
+    (with-current-buffer buffer (vc-refresh-state))
+    (should (equal-including-properties
+             info (auto-revert-test--vc-info buffer)))
+    (nth 2 info)))
+
+(ert-deftest auto-revert-test09-vc-states ()
+  "Check the VC state of reverted files."
+  (skip-unless (and (fboundp 'make-thread) (executable-find "git")))
+  (auto-revert-test--with-git
+    (write-region "ignored\n" nil ".gitignore" nil 'silent)
+    ;; Two branches that both change "d".
+    (auto-revert-test--git "checkout" "-qb" "other")
+    (write-region "theirs\n" nil "d" nil 'silent)
+    (auto-revert-test--git "commit" "-qam" "Theirs")
+    (auto-revert-test--git "checkout" "-q" "-")
+    (write-region "ours\n" nil "d" nil 'silent)
+    (auto-revert-test--git "commit" "-qam" "Ours")
+    (auto-revert-test--git "merge" "-q" "other")
+    (let ((conflict (with-temp-buffer
+                      (insert-file-contents "d")
+                      (buffer-string)))
+          buffers)
+      (write-region "new\n" nil "added" nil 'silent)
+      (auto-revert-test--git "add" "added")
+      (auto-revert-test--git "rm" "-q" "--cached" "b")
+      (write-region "edited\n" nil "c" nil 'silent)
+      (find-file-noselect "c")
+      (find-file-noselect "added")
+      (dolist (file `(("a" . "edited\n") ("b" . "untracked\n") ("c" . "old\n")
+                      ("d" . ,(concat conflict "more\n")) ("added" . "new\n")
+                      ("ignored" . "x\n") ("unregistered" . "x\n")))
+        (unless (file-exists-p (car file))
+          (write-region "" nil (car file) nil 'silent))
+        (push (auto-revert-test--vc-revert (car file) (cdr file)) buffers))
+      (should (= (length auto-revert--vc-queue) 7))
+      (auto-revert-test--wait-for-vc)
+      (should (buffer-local-value 'smerge-mode (get-file-buffer "d")))
+      (should (equal (mapcar #'auto-revert-test--vc-check (nreverse buffers))
+                     '(edited unregistered up-to-date conflict added nil nil))))))
+
+(ert-deftest auto-revert-test10-vc-state-meanwhile ()
+  "Check what Lisp code sees before the VC state is known."
+  (skip-unless (and (fboundp 'make-thread) (executable-find "git")))
+  (auto-revert-test--with-git
+    (let* ((buffer (find-file-noselect "a"))
+           (mode (buffer-local-value 'vc-mode buffer)))
+      (should (string-match "Git-" mode))
+      (auto-revert-test--vc-revert "a" "new\n")
+      (should (equal (buffer-local-value 'vc-mode buffer) mode))
+      (should (eq (vc-state (expand-file-name "a")) 'edited))
+      (auto-revert-test--wait-for-vc)
+      (should (eq (auto-revert-test--vc-check buffer) 'edited))
+      ;; A state that was found later wins.
+      (auto-revert-test--vc-revert "a" "newer\n")
+      (auto-revert-test--git "add" "a")
+      (auto-revert-test--git "commit" "-qm" "Second")
+      (vc-state-refresh (expand-file-name "a") 'Git)
+      (auto-revert-test--wait-for-vc)
+      (should (eq (vc-file-getprop "a" 'vc-state) 'up-to-date))
+      ;; So does the lack of a back end.
+      (auto-revert-test--vc-revert "a" "newest\n")
+      (thread-join auto-revert--vc-thread)
+      (auto-revert-test--git "rm" "-q" "--cached" "a")
+      (auto-revert-test--git "commit" "-qm" "Third")
+      (should-not (vc-backend (expand-file-name "a")))
+      (auto-revert-test--wait-for-vc)
+      (should-not (auto-revert-test--vc-check buffer))
+      (should-not (buffer-local-value 'vc-mode buffer)))))
+
+(ert-deftest auto-revert-test11-vc-buffer-changes ()
+  "Check buffers that change while their VC state is computed."
+  (skip-unless (and (fboundp 'make-thread) (executable-find "git")))
+  (auto-revert-test--with-git
+    (let ((a (auto-revert-test--vc-revert "a" "new\n"))
+          (d (auto-revert-test--vc-revert "d" "new\n"))
+          (c (auto-revert-test--vc-revert "c" "new\n"))
+          (b (auto-revert-test--vc-revert "b" "new\n")))
+      ;; This is also the buffer in which the thread was made.
+      (kill-buffer a)
+      (auto-revert-test--vc-revert "b" "old\n")
+      (with-current-buffer c
+        (set-visited-file-name "e" t))
+      (with-current-buffer d
+        (insert "typed"))
+      (should (equal (mapcar #'car auto-revert--vc-queue) (list a d c b)))
+      (auto-revert-test--wait-for-vc)
+      (should-not (get-file-buffer "a"))
+      (should (eq (auto-revert-test--vc-check b) 'up-to-date))
+      (should-not (buffer-local-value 'vc-mode c))
+      (should (eq (auto-revert-test--vc-check d) 'edited))
+      (should (buffer-modified-p d))
+      (should (equal (with-current-buffer d (buffer-string))
+                     "typednew\n")))))
+
+(ert-deftest auto-revert-test12-vc-errors ()
+  "Check that an error or the end of the thread does not lose a VC state."
+  (skip-unless (and (fboundp 'make-thread) (executable-find "git")))
+  (auto-revert-test--with-git
+    (let* ((state (symbol-function 'vc-git-state))
+           (failed 0)
+           (files '("a" "b" "c" "d"))
+           (revert (lambda (text)
+                     (mapcar (lambda (file)
+                               (auto-revert-test--vc-revert file text))
+                             files))))
+      (cl-letf (((symbol-function 'vc-git-state)
+                 (lambda (file)
+                   (when (and (string-suffix-p "b" file)
+                              (not (eq (current-thread) main-thread)))
+                     (incf failed)
+                     (error "No state for %s" file))
+                   (funcall state file))))
+        (let ((buffers (funcall revert "new\n")))
+          (auto-revert-test--wait-for-vc)
+          (should (= failed 1))
+          (should (equal (mapcar #'auto-revert-test--vc-check buffers)
+                         '(edited edited edited edited)))))
+      (let ((buffers (funcall revert "old\n")))
+        (sleep-for 0.001)
+        (thread-signal auto-revert--vc-thread 'quit nil)
+        (auto-revert-test--wait-for-vc)
+        (should (equal (mapcar #'auto-revert-test--vc-check buffers)
+                       '(up-to-date up-to-date up-to-date up-to-date)))))))
+
+(ert-deftest auto-revert-test13-vc-kill-buffer ()
+  "Check that killing a buffer while Git runs for it affects no other file."
+  (skip-unless (and (fboundp 'make-thread) (executable-find "git")))
+  (auto-revert-test--with-git
+    (let ((one default-directory)
+          (call (symbol-function 'vc-git--call))
+          victim calls)
+      (auto-revert-test--with-git
+        (auto-revert-test--git "checkout" "-qb" "two")
+        (auto-revert-test--git "commit" "-q" "--allow-empty" "-m" "Second")
+        (cl-letf (((symbol-function 'vc-git--call)
+                   (lambda (&rest args)
+                     (when (and (buffer-live-p victim)
+                                (not (eq (current-thread) main-thread))
+                                (zerop (decf calls)))
+                       ;; Run programs until the main thread has killed it.
+                       (cl-loop repeat 500 while (buffer-live-p victim)
+                                do (call-process "sleep" nil nil nil "0.01")))
+                     (apply call args))))
+          ;; Four programs run for each file.
+          (dolist (call '(1 2 3 4))
+            (setq calls call
+                  victim (find-file-noselect (expand-file-name "a" one)))
+            (let* ((text (format "%s\n" call))
+                   (a (auto-revert-test--vc-revert
+                       (expand-file-name "a" one) text))
+                   (b (auto-revert-test--vc-revert "b" text))
+                   (c (auto-revert-test--vc-revert
+                       (expand-file-name "c" one) text))
+                   (d (auto-revert-test--vc-revert "d" "old\n")))
+              (should (eq a victim))
+              (with-timeout (5) (while (> calls 0) (sleep-for 0.001)))
+              (should (= calls 0))
+              (should (eq (caar auto-revert--vc-queue) a))
+              (kill-buffer a)
+              (auto-revert-test--wait-for-vc)
+              (should (equal (mapcar #'auto-revert-test--vc-check
+                                     (list b c d))
+                             '(edited edited up-to-date)))
+              (should (string-suffix-p
+                       "two" (buffer-local-value 'vc-mode b)))
+              (should-not (string-suffix-p
+                           "two" (buffer-local-value 'vc-mode c))))))))))
+
+(ert-deftest auto-revert-test14-vc-symlink ()
+  "Check that the VC state of a symbolic link does not use the thread."
+  (skip-unless (and (fboundp 'make-thread) (executable-find "git")))
+  (auto-revert-test--with-git
+    (ert-with-temp-directory other
+      (let ((link (expand-file-name "link" (file-truename other)))
+            (file (expand-file-name "a"))
+            (vc-follow-symlinks nil))
+        (make-symbolic-link file link)
+        (with-current-buffer (find-file-noselect link)
+          (setq-local auto-revert-mode t)
+          (write-region "new\n" nil file nil 'silent)
+          (set-file-times file (time-add (visited-file-modtime) 2))
+          (auto-revert-handler)
+          (should (equal (buffer-string) "new\n"))
+          (should-not auto-revert--vc-queue)
+          (kill-buffer))))))
+
 ;; Mark all tests as unstable on Cygwin (bug#49665).
 (when (eq system-type 'cygwin)
   (dolist (test (apropos-internal "^auto-revert" #'ert-test-boundp))

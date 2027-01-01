@@ -879,8 +879,81 @@ This is an internal function used by Auto-Revert Mode."
     ;; `preserve-modes' avoids changing the (minor) modes.  But we do
     ;; want to reset the mode for VC, so we do it manually.
     (when (and (not auto-revert-tail-mode) (or revert auto-revert-check-vc-info))
+      (auto-revert--vc-refresh))))
+
+(defvar auto-revert--vc-queue nil
+  "Buffers whose VC state is computed in the background, oldest first.
+Each element has the form (BUFFER FILE DONE . PROPERTIES).")
+
+(defvar auto-revert--vc-thread nil
+  "Thread that computes the VC states for `auto-revert--vc-queue'.")
+
+(defun auto-revert--vc-refresh ()
+  "Refresh the VC state of the current buffer, in the background if possible.
+Until the new state is known, `vc-mode' keeps its value."
+  (if (not (and (fboundp 'make-thread)
+                buffer-file-name
+                (not (file-remote-p buffer-file-name))
+                ;; For a link, `vc-refresh-state' can ask a question.
+                buffer-file-truename
+                (equal buffer-file-name
+                       (expand-file-name buffer-file-truename))))
       (let ((revert-buffer-in-progress t))
-        (vc-refresh-state)))))
+        (vc-refresh-state))
+    ;; Lisp code that needs the state before it is installed must not find
+    ;; the old one.
+    (vc-file-clearprops buffer-file-name)
+    (setq auto-revert--vc-queue
+          (nconc (assq-delete-all (current-buffer) auto-revert--vc-queue)
+                 (list (list (current-buffer) buffer-file-name nil))))
+    (unless (and auto-revert--vc-thread
+                 (thread-live-p auto-revert--vc-thread))
+      (setq auto-revert--vc-thread
+            (make-thread #'auto-revert--vc-compute "auto-revert-vc"
+                         'silently)))))
+
+(defun auto-revert--vc-compute ()
+  "Compute the VC properties for the elements of `auto-revert--vc-queue'.
+Let the main thread install each of them."
+  (unwind-protect
+      (let (request)
+        (while (setq request (cl-find nil auto-revert--vc-queue :key #'caddr))
+          (setf (cdddr request)
+                (ignore-errors
+                  (with-current-buffer (car request)
+                    (auto-revert--vc-properties (cadr request))))
+                (caddr request) t)
+          (run-at-time 0 nil #'auto-revert--vc-install)))
+    ;; If a signal ends the thread early, there are elements left.
+    (run-at-time 0 nil #'auto-revert--vc-install)))
+
+(defun auto-revert--vc-properties (file)
+  "Return the VC properties of FILE that the mode line needs.
+Do not change the properties that other threads see."
+  (let* ((vc-file-prop-obarray (obarray-make 1))
+         (revert-buffer-in-progress t)
+         (backend (vc-backend file)))
+    (when (and backend vc-display-status)
+      (vc-call-backend backend 'mode-line-string file))
+    (symbol-plist (intern (expand-file-name file) vc-file-prop-obarray))))
+
+(defun auto-revert--vc-install ()
+  "Install the VC states that `auto-revert--vc-compute' has computed.
+If its thread has died, compute the remaining ones here."
+  (while (and auto-revert--vc-queue
+              (or (caddar auto-revert--vc-queue)
+                  (not (thread-live-p auto-revert--vc-thread))))
+    (pcase-let ((`(,buffer ,file ,_ . ,properties)
+                 (pop auto-revert--vc-queue)))
+      (when (buffer-live-p buffer)
+        (with-current-buffer buffer
+          (when (equal buffer-file-name file)
+            (with-demoted-errors "Error while refreshing the VC state: %S"
+              (let ((revert-buffer-in-progress t)
+                    (found (symbol-plist (intern (expand-file-name file)
+                                                 vc-file-prop-obarray))))
+                ;; Properties that were found in the meantime are newer.
+                (vc-refresh-state (or found properties))))))))))
 
 (defun auto-revert-tail-handler (size)
   (let ((modified (buffer-modified-p))
