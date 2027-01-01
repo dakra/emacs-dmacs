@@ -11483,8 +11483,10 @@ move_it_to (struct it *it, ptrdiff_t to_charpos, int to_x, int to_y, int to_vpos
 	  /* For continued lines ending in a tab, some of the glyphs
 	     associated with the tab are displayed on the current
 	     line.  Since it->current_x does not include these glyphs,
-	     we use it->last_visible_x instead.  */
-	  if (it->c == '\t')
+	     we use it->last_visible_x instead.  But a tab that is the
+	     only glyph of its line is not split, and IT is already
+	     behind it.  */
+	  if (it->c == '\t' && it->current_x <= it->last_visible_x)
 	    {
 	      it->continuation_lines_width += it->last_visible_x;
 	      /* When moving by vpos, ensure that the iterator really
