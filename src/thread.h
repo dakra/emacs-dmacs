@@ -358,6 +358,8 @@ int thread_select  (select_func *func, int max_fds, fd_set *rfds,
 		    fd_set *wfds, fd_set *efds, struct timespec *timeout,
 		    sigset_t *sigmask);
 
+void thread_call_unlocked (void (*) (void *), void *);
+
 bool thread_check_current_buffer (struct buffer *);
 
 void thread_all_before_buffer_killed (Lisp_Object buffer);

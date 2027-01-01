@@ -841,6 +841,37 @@ DEFUN ("thread-yield", Fthread_yield, Sthread_yield, 0, 0, 0,
   return Qnil;
 }
 
+struct unlocked_call
+{
+  void (*func) (void *);
+  void *arg;
+};
+
+static void
+unlocked_call_callback (void *ptr)
+{
+  struct unlocked_call *call = ptr;
+  struct thread_state *self = current_thread;
+
+  release_global_lock ();
+  call->func (call->arg);
+  acquire_global_lock (self);
+}
+
+/* Call FUNC with argument ARG, and let other threads run meanwhile.
+   FUNC must not use Lisp objects or other state that the threads share.
+   This can signal an error after FUNC returns, see 'thread-signal'.
+
+   Do not call this in the main thread, whose signal handlers need to
+   know that it does not hold the global lock; see thread_select.  */
+void
+thread_call_unlocked (void (*func) (void *), void *arg)
+{
+  eassert (!main_thread_p (current_thread));
+  struct unlocked_call call = { func, arg };
+  flush_stack_call_func (unlocked_call_callback, &call);
+}
+
 static Lisp_Object
 invoke_thread_function (void)
 {
@@ -1409,7 +1440,12 @@ syms_of_threads (void)
       staticpro (&last_thread_error);
       last_thread_error = Qnil;
 
-      Fprovide (intern_c_string ("threads"), Qnil);
+      Lisp_Object subfeatures = Qnil;
+#ifndef WINDOWSNT
+      /* Other threads run while a thread waits in 'call-process'.  */
+      subfeatures = list1 (intern_c_string ("call-process"));
+#endif
+      Fprovide (intern_c_string ("threads"), subfeatures);
     }
 
   DEFSYM (Qthreadp, "threadp");
