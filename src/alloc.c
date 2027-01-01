@@ -6190,6 +6190,13 @@ mark_frame (struct Lisp_Vector *ptr)
 
   mark_vectorlike (&ptr->header);
   mark_face_cache (f->face_cache);
+
+  /* The windows of a text terminal frame share their glyph memory with
+     the frame, but a row that is valid in the frame's matrix can be
+     invalid in the one of the window.  After its glyph pools have
+     changed, a garbaged frame can point to glyphs that are gone.  */
+  if (!FRAME_WINDOW_P (f) && f->current_matrix && !f->garbaged)
+    mark_glyph_matrix (f->current_matrix);
 #ifdef HAVE_WINDOW_SYSTEM
   if (FRAME_WINDOW_P (f) && FRAME_OUTPUT_DATA (f))
     {
@@ -6225,9 +6232,7 @@ mark_window (struct Lisp_Vector *ptr)
 
   mark_vectorlike (&ptr->header);
 
-  /* Mark glyph matrices, if any.  Marking window
-     matrices is sufficient because frame matrices
-     use the same glyph memory.  */
+  /* Mark glyph matrices, if any.  */
   if (w->current_matrix)
     {
       mark_glyph_matrix (w->current_matrix);
