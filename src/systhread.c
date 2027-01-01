@@ -110,13 +110,23 @@ sys_mutex_init (sys_mutex_t *sys_mutex)
 {
   pthread_mutex_t *mutex = SYSTHREAD_ALIGN_PTR (pthread_mutex_t, sys_mutex);
   pthread_mutexattr_t *attr_ptr;
-#ifdef ENABLE_CHECKING
+#if defined ENABLE_CHECKING || defined PTHREAD_MUTEX_POLICY_FAIRSHARE_NP
   pthread_mutexattr_t attr;
   {
     int error = pthread_mutexattr_init (&attr);
     eassert (error == 0);
+# ifdef ENABLE_CHECKING
     error = pthread_mutexattr_settype (&attr, PTHREAD_MUTEX_ERRORCHECK);
     eassert (error == 0);
+# endif
+# ifdef PTHREAD_MUTEX_POLICY_FAIRSHARE_NP
+    /* With the default policy of macOS, threads that often release and
+       take the global lock can keep the main thread from getting it.  */
+    error
+      = pthread_mutexattr_setpolicy_np (&attr,
+					PTHREAD_MUTEX_POLICY_FAIRSHARE_NP);
+    eassert (error == 0);
+# endif
   }
   attr_ptr = &attr;
 #else
@@ -129,7 +139,7 @@ sys_mutex_init (sys_mutex_t *sys_mutex)
       fprintf (stderr, "\npthread_mutex_init failed: %s\n", strerror (error));
       emacs_abort ();
     }
-#ifdef ENABLE_CHECKING
+#if defined ENABLE_CHECKING || defined PTHREAD_MUTEX_POLICY_FAIRSHARE_NP
   error = pthread_mutexattr_destroy (&attr);
   eassert (error == 0);
 #endif

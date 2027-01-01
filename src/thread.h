@@ -336,6 +336,10 @@ extern void acquire_global_lock (struct thread_state *);
 extern void release_global_lock (void);
 extern void signal_thread_error (void);
 extern bool main_thread_has_lock (void);
+#ifdef HAVE_NS
+extern void main_thread_release_lock (void);
+extern void main_thread_acquire_lock (void);
+#endif
 
 extern void init_threads (void);
 extern void syms_of_threads (void);
