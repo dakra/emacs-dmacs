@@ -229,7 +229,9 @@ layout (binding = 1, std140) uniform Globals
   float gpu_left;
   vec3 iForegroundColor;
   vec3 iCursorColor;
+  float gpu_corner_radius;
   vec3 iCursorText;
+  float gpu_corner_inner;
 };
 #define CURSORSTYLE_BLOCK 0
 #define CURSORSTYLE_BLOCK_HOLLOW 1
@@ -245,6 +247,14 @@ void main ()
   vec2 pos = gl_FragCoord.xy - vec2 (gpu_left, 0.0);
   if (gpu_flip_height > 0.0)
     pos.y = gpu_flip_height - pos.y;
+  if (gpu_corner_radius > 0.0)
+    {
+      vec2 arc = (abs (pos - 0.5 * iResolution.xy)
+                  - 0.5 * iResolution.xy + gpu_corner_radius);
+      if (min (arc.x, arc.y) > 0.0
+          && length (arc) > gpu_corner_inner - 0.5)
+        discard;
+    }
   mainImage (gpu_color, pos);
   gpu_color.a = max (gpu_color.a, gpu_min_alpha);
 }
@@ -452,6 +462,7 @@ The window system still handles events, menus, and scroll bars."
       (gpu--update-window-border))
     (gpu--update-window-flash)
     (gpu--update-child-frame-fade)
+    (gpu--update-child-frame-corner-radius)
     (gpu--update-blink-fade)
     (with-demoted-errors "GPU background image: %S"
       (gpu--update-background-image))
@@ -721,6 +732,31 @@ long computation appears only after it."
   (when (fboundp 'gpu-child-frame-fade)
     (with-demoted-errors "GPU child frame fade: %S"
       (gpu-child-frame-fade gpu-child-frame-fade-in))))
+
+(declare-function gpu-child-frame-corner-radius "gfxfns.c" (pixels))
+
+(defun gpu--set-child-frame-corner-radius (symbol value)
+  "Set SYMBOL to VALUE and update the corners of child frames."
+  (set-default symbol value)
+  (gpu--update-child-frame-corner-radius))
+
+(defcustom gpu-child-frame-corner-radius 8
+  "Radius of the round corners of child frames, in pixels.
+If nil, the corners are square.  The frame parameter `corner-radius' sets
+the radius of a single child frame, 0 for square corners.  Child frames
+that are not `undecorated', or that have a menu bar or a tool bar, keep
+their corners."
+  :type '(choice (const :tag "Square corners" nil)
+                 (number :tag "Pixels"))
+  :initialize #'custom-initialize-default
+  :set #'gpu--set-child-frame-corner-radius
+  :group 'gpu)
+
+(defun gpu--update-child-frame-corner-radius ()
+  "Apply `gpu-child-frame-corner-radius'."
+  (when (fboundp 'gpu-child-frame-corner-radius)
+    (with-demoted-errors "GPU child frame corners: %S"
+      (gpu-child-frame-corner-radius gpu-child-frame-corner-radius))))
 
 (declare-function gpu-background-image "gfxfns.c" (file opacity))
 

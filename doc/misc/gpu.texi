@@ -116,8 +116,8 @@ wrote most of its code.
   Emacs uses the backend from the start, for all graphical frames
 (@pxref{Troubleshooting}, for how to check that).  Effects that are on by
 default are the sliding cursor, the fade of a blinking cursor, the border
-around the selected window, its flash, the cross-fade between buffers and
-the fade of popups.
+around the selected window, its flash, the cross-fade between buffers, and
+the fade and the round corners of popups.
 
   To change them, type @kbd{M-x customize-group @key{RET} gpu @key{RET}}, or
 use @code{setopt} in your init file:
@@ -129,7 +129,8 @@ use @code{setopt} in your init file:
           gpu-inactive-window-dim 0.15    ; dim the other windows
           gpu-window-flash nil            ; no flash
           gpu-buffer-transitions nil      ; no cross-fade
-          gpu-child-frame-fade-in nil))   ; popups appear at once
+          gpu-child-frame-fade-in nil     ; popups appear at once
+          gpu-child-frame-corner-radius nil)) ; with square corners
 @end lisp
 
 @noindent
@@ -366,6 +367,28 @@ Child frames, such as the popups of completion packages, fade in over
 @code{gpu-child-frame-fade-in}, by default 0.1 seconds and at most 2, or
 @code{nil} for no fade.  On macOS, the fade runs only while Emacs is idle: a
 popup that is shown before a long computation appears after it.
+
+@vindex gpu-child-frame-corner-radius
+@vindex corner-radius@r{, a frame parameter}
+@cindex child frames, round corners
+@cindex round corners
+They have round corners with a radius of
+@code{gpu-child-frame-corner-radius} pixels, by default 8, or @code{nil} for
+square ones.  The frame parameter @code{corner-radius} sets the radius of a
+single child frame, 0 for square corners.  For example, this gives the popup
+of the minibuffer (@pxref{Completion Popup,,, emacs, The GNU Emacs Manual}) a
+larger one:
+
+@lisp
+(with-eval-after-load 'minibuffer-popup
+  (add-to-list 'minibuffer-popup-parameters '(corner-radius . 14)))
+@end lisp
+
+@noindent
+A change of the parameter shows when Emacs next draws the frame.  A child
+frame that is not @code{undecorated}, or that has a menu bar or a tool bar,
+keeps its corners.  On X11, the corners are not antialiased.  On macOS, a
+strong @code{ns-background-blur} shows a little outside of them.
 @end table
 
 @node Backgrounds

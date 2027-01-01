@@ -336,6 +336,33 @@ once.  */)
   return seconds;
 }
 
+DEFUN ("gpu-child-frame-corner-radius", Fgpu_child_frame_corner_radius,
+       Sgpu_child_frame_corner_radius, 1, 1, 0,
+       doc: /* Give child frames round corners with a radius of PIXELS.
+With zero or nil the corners are square.  The frame parameter
+`corner-radius' of a child frame has precedence.  A child frame that has
+a title bar, a menu bar or a tool bar keeps its corners.  */)
+  (Lisp_Object pixels)
+{
+  double r = 0;
+  if (!NILP (pixels))
+    {
+      CHECK_NUMBER (pixels);
+      r = XFLOATINT (pixels);
+      if (!(r >= 0.0 && r <= 1000.0))
+	error ("gpu-child-frame-corner-radius: must be 0-1000");
+    }
+  if (gfx_settings.child_radius == (float) r)
+    return pixels;
+  gfx_settings.child_radius = r;
+
+  Lisp_Object tail, frame;
+  FOR_EACH_FRAME (tail, frame)
+    if (FRAME_PARENT_FRAME (XFRAME (frame)) && gfx_frame_comp (XFRAME (frame)))
+      SET_FRAME_GARBAGED (XFRAME (frame));
+  return pixels;
+}
+
 DEFUN ("gpu-background-image", Fgpu_background_image, Sgpu_background_image,
        2, 2, 0,
        doc: /* Show the image in FILE behind the text of all frames.
@@ -569,6 +596,8 @@ The log keeps the last 4096 presents.  */)
 void
 syms_of_gfxfns (void)
 {
+  DEFSYM (Qcorner_radius, "corner-radius");
+
   defsubr (&Sgpu_cursor_mode);
   defsubr (&Sgpu_smear_duration);
   defsubr (&Sgpu_cursor_shader);
@@ -580,6 +609,7 @@ syms_of_gfxfns (void)
   defsubr (&Sgpu_window_dim);
   defsubr (&Sgpu_window_flash);
   defsubr (&Sgpu_child_frame_fade);
+  defsubr (&Sgpu_child_frame_corner_radius);
   defsubr (&Sgpu_background_image);
   defsubr (&Sgpu_transition_start);
   defsubr (&Sgpu_fade_cursor);

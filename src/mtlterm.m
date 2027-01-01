@@ -188,6 +188,21 @@ fragment float4 text_fragment(BlitOut in [[stage_in]],
   return mix(c.cursor, c.back, min(1.5 * max3(d.r, d.g, d.b), 1.0));
 }
 
+// The border along the arc of a round corner.  The texture coordinate is
+// the position relative to the center of the arc, in pixels.
+struct Corner {
+  float4 color;
+  float inner;    // the radius inside of the border
+};
+fragment GlyphFragOut corner_fragment(BlitOut in [[stage_in]],
+                                      constant Corner &c [[buffer(0)]]) {
+  float cover = saturate(length(in.texCoord) - c.inner + 0.5);
+  GlyphFragOut out;
+  out.color  = float4(c.color.rgb * c.color.a, c.color.a) * cover;
+  out.factor = float4(cover);
+  return out;
+}
+
 // The background image, over the background color of the frame
 fragment float4 background_fragment(BlitOut in [[stage_in]],
                                     texture2d<float> img  [[texture(0)]],
@@ -361,6 +376,7 @@ static void mtl_comp_register (MtlFrameData *fd);
 static id<MTLRenderPipelineState> g_image_pipeline    = nil;
 static id<MTLRenderPipelineState> g_canvas_pipeline   = nil;
 static id<MTLRenderPipelineState> g_snapshot_pipeline = nil;
+static id<MTLRenderPipelineState> g_corner_pipeline = nil;
 static id<MTLRenderPipelineState> g_text_pipeline = nil;
 
 /* The background image, or nil.  Guarded by the compositor lock.  */
@@ -465,9 +481,9 @@ mtl_release_ns_surfaces (struct frame *f)
 }
 
 /* Bring FD's window, layers and blur in line with the frame's
-   alpha-background.  Runs at the start of every render cycle, which also
-   undoes the NS backend resetting the window to opaque (e.g. when the
-   background color changes).  */
+   alpha-background and round corners.  Runs at the start of every render
+   cycle, which also undoes the NS backend resetting the window to opaque
+   (e.g. when the background color changes).  */
 static void
 mtl_sync_translucency (MtlFrameData *fd)
 {
@@ -479,10 +495,21 @@ mtl_sync_translucency (MtlFrameData *fd)
   double alpha = gfx_image_p (f) ? 1 : f->alpha_background;
   fd.bgAlpha = alpha < 0 ? 0.0f : alpha < 1 ? (float) alpha : 1.0f;
   fd.bgKinds = fd.bgAlpha < 1.0f ? mtl_alpha_kinds (f) : 0;
-  BOOL clear = fd.bgKinds != 0;
+  BOOL translucent = fd.bgKinds != 0;
 
-  if (fd.metalLayer.opaque == clear)
-    fd.metalLayer.opaque = !clear;
+  if (fd.metalLayer.opaque == translucent)
+    fd.metalLayer.opaque = !translucent;
+
+  CGFloat corner = gfx_corner_radius (f);
+  if (fd.metalLayer.cornerRadius != corner)
+    {
+      [CATransaction begin];
+      [CATransaction setDisableActions:YES];
+      fd.metalLayer.cornerRadius = corner;
+      fd.metalLayer.masksToBounds = corner > 0;
+      [CATransaction commit];
+    }
+  BOOL clear = translucent || corner > 0;
 
   NSView *view = FRAME_NS_VIEW (f);
   NSWindow *win = [view window];
@@ -502,7 +529,7 @@ mtl_sync_translucency (MtlFrameData *fd)
     [win setBackgroundColor:FRAME_BACKGROUND_COLOR (f)];
 
   int radius = 0;
-  if (clear)
+  if (translucent)
     {
       Lisp_Object blur = get_frame_param (f, Qns_background_blur);
       if (FIXNATP (blur))
@@ -666,9 +693,17 @@ mtl_global_setup (void)
     g_text_pipeline = [g_device newRenderPipelineStateWithDescriptor:pd error:&err];
     if (!g_text_pipeline) NSLog(@"emacs-mtl: text pipeline error: %@", err);
 
+    pd.fragmentFunction = [g_library newFunctionWithName:@"corner_fragment"];
+    pd.colorAttachments[0].blendingEnabled = YES;
+    pd.colorAttachments[0].sourceRGBBlendFactor      = MTLBlendFactorOne;
+    pd.colorAttachments[0].destinationRGBBlendFactor = MTLBlendFactorOneMinusSource1Alpha;
+    pd.colorAttachments[0].sourceAlphaBlendFactor    = MTLBlendFactorOne;
+    pd.colorAttachments[0].destinationAlphaBlendFactor = MTLBlendFactorOneMinusSource1Alpha;
+    g_corner_pipeline = [g_device newRenderPipelineStateWithDescriptor:pd error:&err];
+    if (!g_corner_pipeline) NSLog(@"emacs-mtl: corner pipeline error: %@", err);
+
     /* The background image goes below what is there.  */
     pd.fragmentFunction = [g_library newFunctionWithName:@"background_fragment"];
-    pd.colorAttachments[0].blendingEnabled = YES;
     pd.colorAttachments[0].sourceRGBBlendFactor      = MTLBlendFactorOneMinusDestinationAlpha;
     pd.colorAttachments[0].destinationRGBBlendFactor = MTLBlendFactorOne;
     pd.colorAttachments[0].sourceAlphaBlendFactor    = MTLBlendFactorOneMinusDestinationAlpha;
@@ -1399,7 +1434,7 @@ struct mtl_overlays
   id<MTLRenderCommandEncoder> enc;
   NSSize size;                  /* of the layer, in logical pixels */
   id<MTLTexture> target, snapshot, cell;
-  unsigned long background;     /* of the frame */
+  const struct gfx_scene *scene;
   /* Quads of a single color that were not encoded yet.  Metal takes up
      to 4 KB of vertices this way.  */
   MtlRectVertex vertices[28 * 6];
@@ -1457,6 +1492,27 @@ mtl_draw_overlay (void *data, const struct gfx_quad *q)
       [o->enc setVertexBytes:vertices length:sizeof vertices atIndex:0];
       [o->enc setFragmentTexture:o->snapshot atIndex:0];
     }
+  else if (q->kind == GFX_QUAD_CORNER)
+    {
+      const struct gfx_scene *s = o->scene;
+      float scale = o->target.width / w;
+      struct { float x, y, u, v; } vertices[6];
+      for (int i = 0; i < 6; i++)
+        {
+          float x = q->x[corners[i]], y = q->y[corners[i]];
+          vertices[i].x = x / w * 2 - 1;
+          vertices[i].y = 1 - y / h * 2;
+          vertices[i].u = (x - q->x[2]) * scale;
+          vertices[i].v = (y - q->y[2]) * scale;
+        }
+      /* The layer cuts off what is outside of the arc.  */
+      float corner[8] = { [3] = GFX_COLOR_OPACITY (s->corner_color),
+                          (s->corner_radius - s->corner_width) * scale };
+      unpack_color (s->corner_color, &corner[0], &corner[1], &corner[2]);
+      [o->enc setRenderPipelineState:g_corner_pipeline];
+      [o->enc setVertexBytes:vertices length:sizeof vertices atIndex:0];
+      [o->enc setFragmentBytes:corner length:sizeof corner atIndex:0];
+    }
   else
     {
       bool cell = q->kind == GFX_QUAD_CELL;
@@ -1478,7 +1534,8 @@ mtl_draw_overlay (void *data, const struct gfx_quad *q)
       if (q->kind == GFX_QUAD_TEXT)
         {
           float colors[12] = { q->r, q->g, q->b, 1, 0, 0, 0, 1 };
-          unpack_color (o->background, &colors[4], &colors[5], &colors[6]);
+          unpack_color (o->scene->background,
+                        &colors[4], &colors[5], &colors[6]);
           /* The middle of the row of texels.  */
           colors[8] = ((floorf (q->a / h * texture.height) + 0.5f)
                        / texture.height);
@@ -2539,7 +2596,7 @@ mtl_set_texture (id<MTLTexture> *slot, id<MTLTexture> texture)
                                    .target = sceneTexture,
                                    .snapshot = sceneSnapshot,
                                    .cell = sceneCell,
-                                   .background = comp.scene.background };
+                                   .scene = &comp.scene };
   gfx_comp_draw (&comp, now, mtl_draw_overlay, &overlays);
   mtl_flush_overlays (&overlays);
   if (comp.scene.image)

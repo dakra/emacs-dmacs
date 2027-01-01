@@ -7171,7 +7171,7 @@ if test "$with_gpu" != "no"; then
     GPU_MODULES="egl >= 1.5 glesv2 wayland-egl wayland-client"
   elif test "$window_system" = "x11" && test "$USE_GTK_TOOLKIT" = "GTK3" \
        && test "$HAVE_CAIRO" = "yes"; then
-    GPU_MODULES="egl >= 1.5 glesv2 xcb xcb-present"
+    GPU_MODULES="egl >= 1.5 glesv2 xcb xcb-present xext"
   elif test "$with_gpu" != "ifavailable"; then
     AC_MSG_ERROR([--with-gpu needs --with-pgtk, or --with-x-toolkit=gtk3 and cairo.])
   fi

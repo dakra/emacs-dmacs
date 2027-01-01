@@ -35,6 +35,7 @@ details; the links lead there.
 | A window flashes when you select it | `gpu-window-flash` to `nil` |
 | A window fades from one buffer to the next | `gpu-buffer-transitions` to `nil` |
 | Popups fade in | `gpu-child-frame-fade-in` to `nil` |
+| Popups have round corners | `gpu-child-frame-corner-radius` to `nil` |
 | Box-drawing characters join without gaps | `gpu-builtin-box-drawing` to `nil` |
 | `C-M-s`, `C-M-%`, `M-x occur` and similar commands read `(a\|b)` instead of `\(a\\|b\)` | `search-pcre` to `nil` |
 | `M-%` reads both texts in one prompt and shows the result in the buffer | `query-replace-live` and `query-replace-show-preview` to `nil` |
@@ -50,6 +51,7 @@ All of it together, for your init file:
           gpu-window-flash nil
           gpu-buffer-transitions nil
           gpu-child-frame-fade-in nil
+          gpu-child-frame-corner-radius nil
           gpu-builtin-box-drawing nil))
 (setopt search-pcre nil
         query-replace-live nil
@@ -445,6 +447,7 @@ The effects are on from the start.
   (gpu-buffer-transitions t)            ; nil: show another buffer at once
   (gpu-buffer-transition-duration 0.15) ; seconds
   (gpu-child-frame-fade-in 0.1)         ; seconds, nil: show popups at once
+  (gpu-child-frame-corner-radius 8)     ; pixels, nil: square popups
 
   ;; Behind the text, and the text
   (gpu-background-image nil)            ; "~/pictures/earth.jpg"

@@ -84,7 +84,8 @@ feature](GUIDE.md#the-options-of-each-feature) and their defaults.
 
 Emacs uses the GPU from the start.  By default, the cursor slides to a place
 nearby and fades when it blinks, the selected window has a border and flashes
-when you select it, and popups and other buffers fade in.
+when you select it, popups have round corners, and popups and other buffers
+fade in.
 
 `M-x gpu-set-cursor` tries other cursors, for example one that stretches from
 place to place, and `M-x gpu-set-cursor-shader` runs the cursor shaders that

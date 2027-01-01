@@ -62,7 +62,7 @@ For X11, use `--with-x-toolkit=gtk3` instead of `--with-pgtk`; on Debian and Ubu
 that also needs the package `libxcb-present-dev`.
 
 The GPU backend needs EGL 1.5 and OpenGL ES 3, with PGTK also
-`wayland-egl` and `wayland-client`, and on X11 `xcb`, `xcb-present` and an
+`wayland-egl` and `wayland-client`, and on X11 `xcb`, `xcb-present`, `xext` and an
 EGL driver that offers `EGL_EXT_platform_xcb`.  With `--with-gpu`, `configure`
 stops with an error if a library is missing.  Without that option it only prints
 a warning and leaves the backend out, and `--without-gpu` always does so.

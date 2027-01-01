@@ -97,6 +97,10 @@ struct gfx_settings
      for no fade.  */
   double child_fade;
 
+  /* The radius of the corners of a child frame, in pixels of the frame, 0
+     for square corners.  */
+  float child_radius;
+
   /* The opacity of the background image, 0 while the driver has none.  */
   float image_opacity;
 };
@@ -142,9 +146,10 @@ struct gfx_scene
   /* The snapshot of an earlier content fades out over the frame, or, if
      FADE_CURSOR, over the cell of the cursor only.  The duration is 0 if
      there is none.  FADE_SHOWN tells whether an overlay drew the cursor
-     when the snapshot was taken.  */
+     when the snapshot was taken.  FADE_IN means that the frame is a child
+     frame that appears in the fade.  */
   double fade_start, fade_duration;
-  bool fade_cursor, fade_shown;
+  bool fade_cursor, fade_shown, fade_in;
 
   /* The border around the selected window.  The width is 0 for no
      border; the rect is empty while the frame marks no window.  */
@@ -166,6 +171,13 @@ struct gfx_scene
   unsigned long flash_color;
 
   struct gfx_cursor cursor;
+
+  /* The radius of the frame's corners, 0 if they are square, and the width
+     and the color of the border that follows them.  The color can have an
+     opacity, see GFX_COLOR_OPACITY.  */
+  float corner_radius;
+  int corner_width;
+  unsigned long corner_color;
 
   /* The frame's background color, and whether the background image shows
      through the render target.  */
@@ -401,6 +413,12 @@ enum gfx_quad_kind
 				   target there in the frame's background
 				   color; A is the y of a row of pixels that
 				   has the background of that text */
+  GFX_QUAD_CORNER,		/* the border of the scene along the arc of
+				   a round corner, which replaces what is
+				   there.  The corner 0 is the corner of the
+				   frame, and 2 the center of the arc.  What
+				   is outside of the arc is up to the
+				   driver.  */
 };
 
 struct gfx_quad
@@ -418,6 +436,9 @@ extern void gfx_comp_draw (struct gfx_comp *c, double now,
 			   void (*draw) (void *data,
 					 const struct gfx_quad *quad),
 			   void *data);
+
+/* Return the radius of the corners of F in pixels, 0 if they are square.  */
+extern float gfx_corner_radius (struct frame *f);
 
 /* The longest side of the background image in pixels.  The driver scales a
    larger one down when it loads it.  */
@@ -454,7 +475,12 @@ struct gfx_shader_uniforms
   float min_alpha, flip_height;
   float background[3], left;
 
-  float foreground[4], text_cursor_color[4], cursor_text[4];
+  /* The driver sets the last two as well, for a frame whose round corners
+     the shader must leave alone: the radius, and the radius inside of the
+     border.  */
+  float foreground[4];
+  float text_cursor_color[3], corner_radius;
+  float cursor_text[3], corner_inner;
 };
 
 /* Return whether the shader runs in the present of C at the time NOW.  If

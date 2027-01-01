@@ -66,6 +66,7 @@ along with GNU Emacs.  If not, see <https://www.gnu.org/licenses/>.
 #include <GLES2/gl2ext.h>
 #include <cairo-ft.h>
 #ifndef HAVE_PGTK
+# include <X11/extensions/shape.h>
 # include <cairo-xlib.h>
 # include <xcb/present.h>
 # include <xcb/xcb.h>
@@ -287,6 +288,11 @@ struct gl_frame
   bool sampled;
   struct gfx_latency_sample sample;
 
+  /* The size and the radius of the corners that gl_shape_window gave the
+     window.  */
+  int shape_width, shape_height;
+  float shape_radius;
+
   gulong style_handler;
 #endif
 
@@ -361,6 +367,11 @@ struct gl_frame
   struct gfx_shader_uniforms shader;
   struct gfx_rect shader_area;
 
+  /* For the uniforms of the same names: the size of the frame, the radius
+     of its corners and the one inside of the border, and the premultiplied
+     color of that border.  Likewise.  */
+  float corner[4], ring[4];
+
 #ifdef HAVE_PGTK
   struct wl_callback *callback;
   struct gl_sample *samples;
@@ -433,6 +444,49 @@ gl_leave (void)
 
 static void gl_shutdown (void);
 
+#ifndef HAVE_PGTK
+/* Cut round corners with RADIUS off the window of G.  The parent frame would
+   not show through transparent ones.  */
+static void
+gl_shape_window (struct gl_frame *g, float radius)
+{
+  int width = FRAME_PIXEL_WIDTH (g->f), height = FRAME_PIXEL_HEIGHT (g->f);
+  if (radius == g->shape_radius
+      && (radius == 0
+	  || (width == g->shape_width && height == g->shape_height)))
+    return;
+  g->shape_radius = radius;
+  g->shape_width = width;
+  g->shape_height = height;
+
+  /* In device pixels.  */
+  int rows = ceilf (radius), count = 0;
+  XRectangle *rects = xnmalloc (2 * rows + 1, sizeof *rects);
+  for (int i = 0; i < rows; i++)
+    {
+      /* The pixels of this row whose center is inside of the arc.  */
+      float y = max (radius - i - 0.5f, 0);
+      int x = ceilf (radius - sqrtf (radius * radius - y * y) - 0.5f);
+      rects[count++] = (XRectangle) { x, i, width - 2 * x, 1 };
+      rects[count++] = (XRectangle) { x, height - 1 - i, width - 2 * x, 1 };
+    }
+  rects[count++] = (XRectangle) { 0, rows, width, max (0, height - 2 * rows) };
+
+  /* Another client can have destroyed the window.  */
+  struct x_display_info *dpyinfo = FRAME_DISPLAY_INFO (g->f);
+  Window window = FRAME_OUTER_WINDOW (g->f);
+  x_ignore_errors_for_next_request (dpyinfo, 0);
+  if (radius > 0)
+    XShapeCombineRectangles (dpyinfo->display, window, ShapeBounding, 0, 0,
+			     rects, count, ShapeSet, Unsorted);
+  else
+    XShapeCombineMask (dpyinfo->display, window, ShapeBounding, 0, 0, None,
+		       ShapeSet);
+  x_stop_ignoring_errors (dpyinfo);
+  xfree (rects);
+}
+#endif
+
 /* Make all frames use the renderer of the window system again.  */
 static gboolean
 gl_recover (gpointer data)
@@ -442,7 +496,12 @@ gl_recover (gpointer data)
     {
       block_input ();
       for (struct gl_frame *g = gl_frames; g; g = g->next)
-	SET_FRAME_GARBAGED (g->f);
+	{
+#ifndef HAVE_PGTK
+	  gl_shape_window (g, 0);
+#endif
+	  SET_FRAME_GARBAGED (g->f);
+	}
       gl_shutdown ();
       unblock_input ();
     }
@@ -1685,7 +1744,7 @@ enum
   {
     /* The picture of gfx_video_take.  The members r, g, b, a are its left
        and top edge, width and height.  */
-    GL_QUAD_VIDEO = GFX_QUAD_TEXT + 1,
+    GL_QUAD_VIDEO = GFX_QUAD_CORNER + 1,
     /* The render target of a child frame.  */
     GL_QUAD_FRAME,
     /* A picture of a canvas, like that of a video.  */
@@ -1718,6 +1777,11 @@ gl_add_overlay (void *data, const struct gfx_quad *quad)
 	gl_overlays[g->overlay_start + i].color[3] = 1 - quad->a;
       return;
     }
+#ifdef HAVE_PGTK
+  /* GL_QUAD_FRAME draws the border along the corners, too.  */
+  if (quad->kind == GFX_QUAD_CORNER)
+    return;
+#endif
   if (gl_overlay_count + 6 > GL_MAX_OVERLAY_VERTICES)
     return;
   if (quad->kind == GFX_QUAD_CELL || quad->kind == GFX_QUAD_TEXT)
@@ -1825,7 +1889,7 @@ void main ()\n\
 }\n";
 
 /* The top left corner of the textures and of the frame is at ORIGIN in the
-   window.  */
+   window.  For CORNER and RING see struct gl_frame.  */
 static const char gl_overlay_fragment_shader[] = "#version 300 es\n\
 #extension GL_EXT_blend_func_extended : enable\n\
 flat in highp vec4 quad_color;\n\
@@ -1836,6 +1900,8 @@ uniform mediump sampler2D snapshot;\n\
 uniform mediump sampler2D target;\n\
 uniform mediump sampler2D video;\n\
 uniform mediump sampler2D cell;\n\
+uniform highp vec4 corner;\n\
+uniform mediump vec4 ring;\n\
 " GL_FRAGMENT_OUTPUTS "\
 mediump vec3 rgb (highp float color)\n\
 {\n\
@@ -1845,6 +1911,17 @@ void main ()\n\
 {\n\
   highp ivec2 texel\n\
     = ivec2 (gl_FragCoord.x, window_size.y - gl_FragCoord.y) - origin;\n\
+  mediump float inside = 1.0, border = 0.0;\n\
+  if (corner.z > 0.0)\n\
+    {\n\
+      highp vec2 arc = (abs (vec2 (texel) + 0.5 - 0.5 * corner.xy)\n\
+			- 0.5 * corner.xy + corner.z);\n\
+      if (min (arc.x, arc.y) > 0.0)\n\
+	{\n\
+	  inside = clamp (corner.z - length (arc) + 0.5, 0.0, 1.0);\n\
+	  border = clamp (length (arc) - corner.w + 0.5, 0.0, 1.0);\n\
+	}\n\
+    }\n\
   if (quad_kind == 0u)\n\
     result = quad_color;\n\
   else if (quad_kind == 1u)\n\
@@ -1861,20 +1938,36 @@ void main ()\n\
 		     1.0);\n\
     }\n\
   else if (quad_kind == 5u)\n\
+    result = ring;\n\
+  else if (quad_kind == 6u)\n\
     result = vec4 (texture (video, (vec2 (texel) + 0.5 - quad_color.xy)\n\
 				   * quad_color.zw).rgb, 1.0);\n\
-  else if (quad_kind == 7u)\n\
+  else if (quad_kind == 8u)\n\
     result = texture (video, (vec2 (texel) + 0.5 - quad_color.xy)\n\
 			     * quad_color.zw);\n\
   else\n\
-    result = quad_color.a * texelFetch (target, texel, 0);\n\
-  cover = quad_kind >= 5u ? result.aaaa\n\
-    : quad_kind >= 3u ? vec4 (1.0) : quad_color.aaaa;\n\
+    result = quad_color.a * mix (texelFetch (target, texel, 0), ring,\n\
+				 border);\n\
+  cover = quad_kind >= 6u ? result.aaaa\n\
+    : quad_kind == 3u || quad_kind == 4u ? vec4 (1.0) : quad_color.aaaa;\n\
+"
+#ifdef HAVE_PGTK
+"  /* Nothing is drawn over the border.  */\n\
+  if (quad_kind != 2u && quad_kind != 7u)\n\
+    inside *= 1.0 - border;\n\
+"
+#else
+"  /* The shape of the window cuts off the corners.  */\n\
+  inside = quad_kind == 5u ? border : 1.0;\n\
+"
+#endif
+"  result *= inside;\n\
+  cover *= inside;\n\
 }\n";
 
 /* Only the compositor thread uses this program.  */
 static GLuint gl_overlay_program;
-static GLint gl_window_size, gl_origin;
+static GLint gl_window_size, gl_origin, gl_corner, gl_ring;
 static GLuint gl_overlay_vertex_array;
 
 /* The triangle covers the window.  */
@@ -1898,6 +1991,8 @@ gl_prepare_overlays (void)
   glUseProgram (gl_overlay_program);
   gl_window_size = glGetUniformLocation (gl_overlay_program, "window_size");
   gl_origin = glGetUniformLocation (gl_overlay_program, "origin");
+  gl_corner = glGetUniformLocation (gl_overlay_program, "corner");
+  gl_ring = glGetUniformLocation (gl_overlay_program, "ring");
   glUniform1i (glGetUniformLocation (gl_overlay_program, "snapshot"), 0);
   glUniform1i (glGetUniformLocation (gl_overlay_program, "target"), 1);
   glUniform1i (glGetUniformLocation (gl_overlay_program, "video"), 2);
@@ -2072,6 +2167,8 @@ gl_draw_overlays (struct gl_frame *g, int width, int height)
 	  glScissor (v.x0, height - v.y1, v.x1 - v.x0, v.y1 - v.y0);
 	}
       glUniform2i (gl_origin, l->place.x, l->place.y);
+      glUniform4fv (gl_corner, 1, l->corner);
+      glUniform4fv (gl_ring, 1, l->ring);
       /* Binding the textures is what makes the drawing of the other
 	 context visible in this one.  */
       glActiveTexture (GL_TEXTURE0);
@@ -2118,6 +2215,7 @@ gl_draw_overlays (struct gl_frame *g, int width, int height)
   if (g->overlay_start > 0)
     {
       glUniform2i (gl_origin, 0, 0);
+      glUniform4f (gl_corner, 0, 0, 0, 0);
       glActiveTexture (GL_TEXTURE2);
       glBindTexture (GL_TEXTURE_2D, gl_background_image);
       glBlendFunc (GL_ONE_MINUS_DST_ALPHA, GL_ONE);
@@ -2189,6 +2287,24 @@ gl_video_destroy_fence (struct gfx_picture *p)
   p->fence = NULL;
 }
 
+/* Set the members CORNER and RING of G.  The lock is held.  */
+static void
+gl_prepare_corners (struct gl_frame *g)
+{
+  const struct gfx_scene *s = &g->comp.scene;
+  float radius = s->corner_radius * g->scale;
+  g->corner[0] = g->width;
+  g->corner[1] = g->height;
+  g->corner[2] = radius;
+  /* Without a border, no pixel is that far outside.  */
+  g->corner[3] = (s->corner_width > 0
+		  ? radius - s->corner_width * g->scale : 2 * radius + 1);
+  GLubyte color[4];
+  gl_unpack_color (s->corner_color, color);
+  for (int i = 0; i < 4; i++)
+    g->ring[i] = color[i] / 255.0f;
+}
+
 /* Advance the effects of G and of the child frames that it shows, and show
    the render targets with the overlays in the window of G.  The lock is
    held, but not all the time.  */
@@ -2216,6 +2332,7 @@ gl_comp_present (struct gl_frame *g, GLuint fbo)
     {
       sample.reasons |= gfx_comp_step (&l->comp, now);
       l->overlay_start = gl_overlay_count;
+      gl_prepare_corners (l);
       if (l != g)
 	{
 	  float width = (float) l->width / l->scale;
@@ -2247,6 +2364,8 @@ gl_comp_present (struct gl_frame *g, GLuint fbo)
 		   && gfx_comp_shader (&l->comp, now, l->width, l->height,
 				       &l->shader, &l->shader_area));
       l->shader.min_alpha = l->background[3] == 0xFF;
+      l->shader.corner_radius = l->corner[2];
+      l->shader.corner_inner = min (l->corner[3], l->corner[2]);
       translucent |= l->comp.fading || l->background[3] != 0xFF;
       sample.input = gl_earlier (sample.input, l->comp.scene.latency_input);
       sample.draw = gl_earlier (sample.draw, l->comp.scene.latency_draw);
@@ -3482,6 +3601,7 @@ gl_start_fade_in (struct gl_frame *g)
   g->comp.next.fade_start = gl_now ();
   g->comp.next.fade_duration = gfx_settings.child_fade;
   g->comp.next.fade_cursor = false;
+  g->comp.next.fade_in = true;
 }
 
 /* Close the cycle of G, if one is open, and return to the one around
@@ -3609,6 +3729,9 @@ gl_drv_begin_frame (struct frame *f)
   if (g->snapshot && g->comp.next.fade_duration == 0)
     gl_free_snapshot (g);
   gl_resize_target (g);
+#ifndef HAVE_PGTK
+  gl_shape_window (g, gfx_corner_radius (f));
+#endif
   gl_reset_clip (g);
   gl_cycle_frame = g;
 }

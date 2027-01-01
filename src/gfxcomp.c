@@ -629,7 +629,7 @@ gfx_start_fade (struct frame *f, float secs)
     return false;
   c->next.fade_start = gfx_drv->now ();
   c->next.fade_duration = secs;
-  c->next.fade_cursor = false;
+  c->next.fade_cursor = c->next.fade_in = false;
   return true;
 }
 
@@ -704,6 +704,26 @@ gfx_fade_active_p (struct frame *f)
    seconds.  */
 static const double HOLD_TIMEOUT = 0.25;
 
+/* Only child frames have round corners, and no child frame whose window has
+   more than what Emacs draws: a title bar, a menu bar or a tool bar.  */
+float
+gfx_corner_radius (struct frame *f)
+{
+  if (!FRAME_PARENT_FRAME (f) || !FRAME_UNDECORATED (f))
+    return 0;
+#ifndef HAVE_NS
+  /* On NS, these are set for undecorated frames, too, whose window has
+     neither of the bars.  */
+  if (FRAME_EXTERNAL_MENU_BAR (f) || FRAME_EXTERNAL_TOOL_BAR (f))
+    return 0;
+#endif
+  Lisp_Object parameter = get_frame_param (f, Qcorner_radius);
+  double radius = (NUMBERP (parameter) ? XFLOATINT (parameter)
+		   : gfx_settings.child_radius);
+  double most = min (FRAME_PIXEL_WIDTH (f), FRAME_PIXEL_HEIGHT (f)) / 2.0;
+  return radius > 0 ? min (radius, most) : 0;
+}
+
 void
 gfx_comp_publish (struct gfx_comp *c, struct frame *f)
 {
@@ -713,6 +733,8 @@ gfx_comp_publish (struct gfx_comp *c, struct frame *f)
     s->fade_duration = 0;
   s->background = gfx_drv->frame_background (f);
   s->image = gfx_image_p (f);
+  s->corner_radius = gfx_corner_radius (f);
+  s->corner_width = FRAME_INTERNAL_BORDER_WIDTH (f);
   s->dim = gfx_settings.window_dim;
   s->dim_color = (gfx_settings.window_dim_color >= 0
 		  ? gfx_settings.window_dim_color : s->background);
@@ -952,6 +974,22 @@ gfx_paint_outline (struct gfx_painter *p, float x, float y,
 		  color, a);
 }
 
+/* Paint the border of S in its round corners.  */
+static void
+gfx_paint_corners (struct gfx_painter *p, const struct gfx_scene *s)
+{
+  struct gfx_quad q = { .kind = GFX_QUAD_CORNER, .a = 1 };
+  for (int i = 0; i < 4; i++)
+    {
+      float x = corner_x[i] * s->width, y = corner_y[i] * s->height;
+      q.x[0] = q.x[3] = x;
+      q.y[0] = q.y[1] = y;
+      q.x[1] = q.x[2] = x + (corner_x[i] ? -1 : 1) * s->corner_radius;
+      q.y[2] = q.y[3] = y + (corner_y[i] ? -1 : 1) * s->corner_radius;
+      p->draw (p->data, &q);
+    }
+}
+
 /* Paint a ring around X, Y between the radii INNER and OUTER.  */
 static void
 gfx_paint_ring (struct gfx_painter *p, float x, float y,
@@ -1108,6 +1146,11 @@ gfx_comp_draw (struct gfx_comp *c, double now,
 
   float old = gfx_fade_opacity (s, now);
   c->fading = old > 0;
+  bool corners = s->corner_radius > 0 && s->corner_width > 0;
+  /* What the frame appears over hides its border, too.  */
+  bool appears = s->fade_in && old > 0;
+  if (corners && appears)
+    gfx_paint_corners (p, s);
   if (old > 0 && s->fade_cursor)
     gfx_paint_rect (p, GFX_QUAD_SNAPSHOT, s->cursor.x, s->cursor.y,
 		    s->cursor.width, s->cursor.height, 0, old);
@@ -1161,6 +1204,9 @@ gfx_comp_draw (struct gfx_comp *c, double now,
 
   if (gfx_settings.animations)
     gfx_paint_cursor (p, &c->animator);
+
+  if (corners && !appears)
+    gfx_paint_corners (p, s);
 }
 
 

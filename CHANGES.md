@@ -43,6 +43,10 @@ branch `dmacs`.
 - **Metal: fade in child frames**:
   A child frame, such as the popup of a completion package, fades in
   over `gpu-child-frame-fade-in` seconds when it is shown.
+- **Give child frames round corners**: popups have round corners with a
+  radius of `gpu-child-frame-corner-radius` pixels, and their border follows
+  them.  What is below shows through the corners.  The frame parameter
+  `corner-radius` sets the radius of a single child frame.
 - **Metal: draw box-drawing characters from their cell**:
   box-drawing characters, block elements, braille patterns and the
   powerline separators are drawn by the backend to fill their character

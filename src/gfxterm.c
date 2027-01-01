@@ -1541,6 +1541,7 @@ gfx_draw_internal_border (struct frame *f)
   unsigned long bg = face ? face->background
                           : gfx_drv->frame_background (f);
   bg = gfx_bg (f, bg, GFX_BG_FRINGE);
+  gfx_drv->comp (f)->next.corner_color = bg;
 
   gfx_drv->fill_rect (f, 0, margin, width, border, bg);
   gfx_drv->fill_rect (f, 0, 0, border, height, bg);
