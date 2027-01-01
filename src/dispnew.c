@@ -2650,14 +2650,18 @@ build_frame_matrix_from_leaf_window (struct glyph_matrix *frame_matrix, struct w
 	     enabled, its contents might be invalid.  Make sure that
 	     glyphs have valid frames set in that case.  This is closer
 	     to what we did before child frames were added, and seems to
-	     be something tty redisplay implicitly relies on.  */
+	     be something tty redisplay implicitly relies on.  Garbage
+	     collection can have freed the strings of such a row.  */
 	  struct glyph *to = frame_row->glyphs[TEXT_AREA] + window_matrix->matrix_x;
 	  struct glyph *from = window_row->glyphs[0];
 	  for (int i = 0; i < window_matrix->matrix_w; ++i)
 	    {
 	      to[i] = from[i];
 	      if (!window_row->enabled_p)
-		to[i].frame = f;
+		{
+		  to[i].frame = f;
+		  to[i].object = Qnil;
+		}
 	    }
 	}
       else
