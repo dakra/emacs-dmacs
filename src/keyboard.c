@@ -4974,6 +4974,13 @@ timer_check (void)
     }
   while (nexttime.tv_sec == 0 && nexttime.tv_nsec == 0);
 
+  /* The main thread can take the notice that a process of another thread
+     has ended.  Let that thread look again soon.  */
+  struct timespec soon = make_timespec (0, 100 * 1000 * 1000);
+  if (!main_thread_p (current_thread)
+      && (!timespec_valid_p (nexttime) || timespec_cmp (soon, nexttime) < 0))
+    nexttime = soon;
+
   return nexttime;
 }
 
