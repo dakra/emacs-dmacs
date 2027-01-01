@@ -36,7 +36,7 @@ static GMainContext *glib_main_context;
 /* The depth of xg_select suppression.  */
 static int xg_select_suppress_count;
 
-void
+static void
 release_select_lock (void)
 {
 #if GNUC_PREREQ (4, 7, 0)
@@ -87,6 +87,18 @@ release_xg_select (void)
     emacs_abort ();
 
   --xg_select_suppress_count;
+}
+
+/* Like pselect, then release the lock that xg_select has taken.  */
+static int
+pselect_and_release (int fds_lim, fd_set *rfds, fd_set *wfds, fd_set *efds,
+		     struct timespec const *timeout, sigset_t const *sigmask)
+{
+  int retval = pselect (fds_lim, rfds, wfds, efds, timeout, sigmask);
+  int pselect_errno = errno;
+  release_select_lock ();
+  errno = pselect_errno;
+  return retval;
 }
 
 /* `xg_select' is a `pselect' replacement.  Why do we need a separate function?
@@ -181,7 +193,7 @@ xg_select (int fds_lim, fd_set *rfds, fd_set *wfds, fd_set *efds,
 
 #ifndef USE_GTK
   fds_lim = max_fds + 1;
-  nfds = thread_select (pselect, fds_lim,
+  nfds = thread_select (pselect_and_release, fds_lim,
 			&all_rfds, have_wfds ? &all_wfds : NULL, efds,
 			tmop, sigmask);
 #else
@@ -202,12 +214,13 @@ xg_select (int fds_lim, fd_set *rfds, fd_set *wfds, fd_set *efds,
   if (!already_has_events)
     {
       fds_lim = max_fds + 1;
-      nfds = thread_select (pselect, fds_lim,
+      nfds = thread_select (pselect_and_release, fds_lim,
 			    &all_rfds, have_wfds ? &all_wfds : NULL, efds,
 			    tmop, sigmask);
     }
   else
     {
+      release_select_lock ();
       /* Emulate return values */
       nfds = 1;
       FD_ZERO (&all_rfds);
