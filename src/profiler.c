@@ -380,7 +380,12 @@ handle_profiler_signal (int signal)
       count += overruns;
     }
 #endif
-  add_sample (&cpu, count);
+  /* This runs in the main thread.  When another thread runs Lisp code,
+     its backtrace can change while it is read here.  */
+  if (main_thread_p (current_thread))
+    add_sample (&cpu, count);
+  else
+    cpu.discarded = saturated_add (cpu.discarded, count);
 }
 
 static void
