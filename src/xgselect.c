@@ -101,6 +101,19 @@ pselect_and_release (int fds_lim, fd_set *rfds, fd_set *wfds, fd_set *efds,
   return retval;
 }
 
+/* Call pselect_and_release, and let other threads run meanwhile, except
+   while a menu is open: input is blocked then, and an error that another
+   thread handles would unblock it.  */
+static int
+select_and_release (int fds_lim, fd_set *rfds, fd_set *wfds, fd_set *efds,
+		    struct timespec *timeout, sigset_t *sigmask)
+{
+  return (input_blocked_p ()
+	  ? pselect_and_release (fds_lim, rfds, wfds, efds, timeout, sigmask)
+	  : thread_select (pselect_and_release, fds_lim, rfds, wfds, efds,
+			   timeout, sigmask));
+}
+
 /* `xg_select' is a `pselect' replacement.  Why do we need a separate function?
    1. Timeouts.  Glib and Gtk rely on timer events.  If we did pselect
       with a greater timeout then the one scheduled by Glib, we would
@@ -193,9 +206,9 @@ xg_select (int fds_lim, fd_set *rfds, fd_set *wfds, fd_set *efds,
 
 #ifndef USE_GTK
   fds_lim = max_fds + 1;
-  nfds = thread_select (pselect_and_release, fds_lim,
-			&all_rfds, have_wfds ? &all_wfds : NULL, efds,
-			tmop, sigmask);
+  nfds = select_and_release (fds_lim, &all_rfds,
+			     have_wfds ? &all_wfds : NULL, efds,
+			     tmop, sigmask);
 #else
   /* On PGTK, when you type a key, the key press event are received,
      and one more key press event seems to be received internally.
@@ -214,9 +227,9 @@ xg_select (int fds_lim, fd_set *rfds, fd_set *wfds, fd_set *efds,
   if (!already_has_events)
     {
       fds_lim = max_fds + 1;
-      nfds = thread_select (pselect_and_release, fds_lim,
-			    &all_rfds, have_wfds ? &all_wfds : NULL, efds,
-			    tmop, sigmask);
+      nfds = select_and_release (fds_lim, &all_rfds,
+				 have_wfds ? &all_wfds : NULL, efds,
+				 tmop, sigmask);
     }
   else
     {
