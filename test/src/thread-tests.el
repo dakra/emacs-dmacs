@@ -548,6 +548,23 @@ Programs that Emacs starts would ignore that signal then."
     (call-process "sh" nil t nil "-c" "kill -INT $$; echo alive")
     (should (equal (buffer-string) ""))))
 
+(ert-deftest threads-quit-main-thread ()
+  "A quit ends what the waiting main thread does, not what runs."
+  (skip-unless (featurep 'threads))
+  (let ((thread (make-thread
+                 (lambda ()
+                   (condition-case nil
+                       (progn
+                         (setq quit-flag t)
+                         (dotimes (_ 1000) (car (list 1)))
+                         'done)
+                     (quit 'quit))))))
+    (should (eq (condition-case nil
+                    (progn (sleep-for 0.3) (car (list 1)) 'done)
+                  (quit 'quit))
+                'quit))
+    (should (eq (thread-join thread) 'done))))
+
 (ert-deftest threads-match-data-filter ()
   "A filter that waits in one thread leaves the match data of others alone."
   (skip-unless (featurep 'threads))

@@ -3889,7 +3889,11 @@ extern Lisp_Object memory_signal_data;
 
 /* True if ought to quit now.  */
 
-#define QUITP (!NILP (Vquit_flag) && NILP (Vinhibit_quit))
+#define QUITP								\
+  (!NILP (Vquit_flag) && NILP (Vinhibit_quit)				\
+   && !quit_is_for_main_thread ())
+
+extern bool quit_is_for_main_thread (void);
 
 extern bool volatile pending_signals;
 extern void process_pending_signals (void);

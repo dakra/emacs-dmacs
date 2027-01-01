@@ -13181,6 +13181,17 @@ read_stdin (void)
    enough times, then quit anyway.  See bug#6585.  */
 static int volatile force_quit_count;
 
+/* Return true if the current thread should leave a quit to the main
+   thread, which waits and quits when it gets the global lock.  Another
+   C-g is for the current thread, which may keep the lock.  */
+bool
+quit_is_for_main_thread (void)
+{
+  return (!main_thread_p (current_thread)
+	  && XTHREAD (Vmain_thread)->not_holding_lock
+	  && force_quit_count < 2);
+}
+
 /* This routine is called at interrupt level in response to C-g.
 
    It is called from the SIGINT handler or kbd_buffer_store_event.
@@ -13200,7 +13211,8 @@ handle_interrupt (bool in_signal_handler)
   cancel_echoing ();
 
   /* XXX This code needs to be revised for multi-tty support.  */
-  if (!NILP (Vquit_flag) && get_named_terminal (dev_tty))
+  if (!NILP (Vquit_flag) && get_named_terminal (dev_tty)
+      && !quit_is_for_main_thread ())
     {
       if (! in_signal_handler)
 	{
