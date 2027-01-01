@@ -807,13 +807,15 @@ run_thread (void *state)
 #endif /* defined HAVE_ANDROID && !defined ANDROID_STUBIFY */
 #endif /* THREADS_ENABLED */
 
-  self->m_stack_bottom = self->stack_top = &stack_pos.c;
   self->thread_id = sys_thread_self ();
 
   if (self->thread_name)
     sys_thread_set_name (self->thread_name);
 
   acquire_global_lock (self);
+
+  /* Garbage collections by other threads use these.  */
+  self->m_stack_bottom = self->stack_top = &stack_pos.c;
 
   /* Put a dummy catcher at top-level so that handlerlist is never NULL.
      This is important since handlerlist->nextfree holds the freelist
