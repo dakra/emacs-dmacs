@@ -169,6 +169,12 @@ struct thread_state
   struct re_registers m_saved_search_regs;
 #define saved_search_regs (current_thread->m_saved_search_regs)
 
+  /* If true, this thread runs a filter or a sentinel.  Tested to save
+     the match data on the first attempt to change it inside asynchronous
+     code.  */
+  bool m_running_asynch_code;
+#define running_asynch_code (current_thread->m_running_asynch_code)
+
   /* This member is different from waiting_for_input.
      It is used to communicate to a lisp process-filter/sentinel (via the
      function Fwaiting_for_user_input_p) whether Emacs was waiting

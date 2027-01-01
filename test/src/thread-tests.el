@@ -531,5 +531,34 @@
                   (should (equal (buffer-string) "ä one| two three")))))
           (kill-buffer indirect))))))
 
+(ert-deftest threads-match-data-filter ()
+  "A filter that waits in one thread leaves the match data of others alone."
+  (skip-unless (featurep 'threads))
+  (skip-unless (executable-find "echo"))
+  (let* ((running nil)
+         (done nil)
+         (run (lambda (filter)
+                (let ((proc (make-process :name "threads-match-data"
+                                          :command '("echo" "x")
+                                          :connection-type 'pipe
+                                          :noquery t
+                                          :filter filter
+                                          :sentinel #'ignore)))
+                  (while (accept-process-output proc))
+                  (delete-process proc))))
+         (thread (make-thread
+                  (lambda ()
+                    (funcall run (lambda (&rest _)
+                                   (setq running t)
+                                   (while (not done) (thread-yield))))))))
+    (while (not running) (thread-yield))
+    (unwind-protect
+        (progn
+          (string-match "a" "a")
+          (string-match "b\\(.\\)" "abc")
+          (funcall run (lambda (&rest _) (string-match "q" "qqq")))
+          (should (equal (match-data) '(1 3 2 3))))
+      (setq done t)
+      (thread-join thread))))
 
 ;;; thread-tests.el ends here
