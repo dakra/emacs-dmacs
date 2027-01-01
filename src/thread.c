@@ -206,16 +206,11 @@ void
 maybe_reacquire_global_lock (void)
 {
   /* SIGINT handler is always run on the main thread, see
-     deliver_process_signal, so reflect that in our thread-tracking
-     variables.  */
-  current_thread = &main_thread.s;
-
-  if (current_thread->not_holding_lock)
+     deliver_process_signal.  */
+  if (main_thread.s.not_holding_lock)
     {
-      struct thread_state *self = current_thread;
-
-      acquire_global_lock (self);
-      current_thread->not_holding_lock = 0;
+      reacquire_global_lock (&main_thread.s);
+      signal_thread_error ();
     }
 }
 
