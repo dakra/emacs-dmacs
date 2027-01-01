@@ -185,10 +185,6 @@ bool initialized;
    but instead should use the virtual terminal under which it was started.  */
 bool inhibit_window_system;
 
-/* If true, a filter or a sentinel is running.  Tested to save the match
-   data on the first attempt to change it inside asynchronous code.  */
-bool running_asynch_code;
-
 #if defined (HAVE_X_WINDOWS) || defined (HAVE_PGTK) || defined (HAVE_NS)
 /* If true, -d was specified, meaning we're using some window system.  */
 bool display_arg;
@@ -2005,7 +2001,6 @@ android_emacs_init (int argc, char **argv, char *dump_file)
   init_bignum ();
   init_threads ();
   init_eval ();
-  running_asynch_code = 0;
   init_random ();
   init_xfaces ();
 
