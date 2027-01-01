@@ -1256,6 +1256,7 @@ extern void ns_set_undecorated_round (struct frame *f, Lisp_Object new_value,
 extern int ns_select (int nfds, fd_set *readfds, fd_set *writefds,
 		      fd_set *exceptfds, struct timespec *timeout,
 		      sigset_t *sigmask);
+extern void ns_wake_from_signal (void);
 #ifdef HAVE_PTHREAD
 extern void ns_run_loop_break (void);
 #endif

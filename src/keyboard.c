@@ -8955,9 +8955,11 @@ void
 process_pending_signals (void)
 {
   pending_signals = false;
-  handle_pending_fatal_signal ();
   handle_async_input ();
   do_pending_atimers ();
+  /* This can set pending_signals again, and reading input processes
+     pending signals.  */
+  handle_pending_fatal_signal ();
 }
 
 /* Undo any number of BLOCK_INPUT calls down to level LEVEL,
