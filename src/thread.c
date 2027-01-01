@@ -233,6 +233,38 @@ maybe_reacquire_global_lock (void)
 
 
 
+#ifdef HAVE_NS
+
+/* The value of interrupt_input_blocked in the main thread while it does
+   not hold the global lock.  */
+static int main_thread_input_blocked;
+
+/* Let other threads run while the event loop of the main thread sleeps.
+   The caller must be inside a call of flush_stack_call_func.  */
+void
+main_thread_release_lock (void)
+{
+  eassert (main_thread_p (current_thread));
+  main_thread_input_blocked = interrupt_input_blocked;
+  interrupt_input_blocked = 0;
+  main_thread.s.not_holding_lock = 1;
+  release_global_lock ();
+}
+
+/* Undo main_thread_release_lock.  The caller must call
+   signal_thread_error when it has left the event loop, which does not
+   survive a nonlocal exit.  */
+void
+main_thread_acquire_lock (void)
+{
+  reacquire_global_lock (&main_thread.s);
+  interrupt_input_blocked = main_thread_input_blocked;
+}
+
+#endif	/* HAVE_NS */
+
+
+
 static void
 lisp_mutex_init (lisp_mutex_t *mutex)
 {

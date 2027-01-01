@@ -5178,6 +5178,11 @@ ns_check_main_thread (void)
     error ("Only the main thread can make or change a window");
 }
 
+#ifdef NS_IMPL_COCOA
+/* True while ns_select_1 waits for events.  */
+static bool ns_select_waiting;
+#endif
+
 /* True if another thread wants the main thread to redisplay.  */
 bool ns_redisplay_requested;
 
@@ -5272,7 +5277,14 @@ ns_read_socket_1 (struct terminal *terminal, struct input_event *hold_quit,
           send_appdefined = YES;
           ns_send_appdefined (-1);
 
+#ifdef NS_IMPL_COCOA
+          bool waiting = ns_select_waiting;
+          ns_select_waiting = false;
+#endif
           [NSApp run];
+#ifdef NS_IMPL_COCOA
+          ns_select_waiting = waiting;
+#endif
         }
 
       nevents = n_emacs_events_pending;
@@ -5293,6 +5305,64 @@ ns_read_socket (struct terminal *terminal, struct input_event *hold_quit)
   return ns_read_socket_1 (terminal, hold_quit, NO);
 }
 
+
+#ifdef NS_IMPL_COCOA
+
+/* Let other threads run while the run loop of the main thread sleeps in
+   ns_select_1.  They cannot run during all of [NSApp run], as the event
+   handlers that it calls use the state of Emacs.  */
+static void
+ns_run_loop_sleeps (CFRunLoopObserverRef observer,
+		    CFRunLoopActivity activity, void *info)
+{
+  if (activity == kCFRunLoopBeforeWaiting)
+    {
+      if (ns_select_waiting)
+	main_thread_release_lock ();
+    }
+  else if (!main_thread_has_lock ())
+    main_thread_acquire_lock ();
+}
+
+/* Make the run loop call ns_run_loop_sleeps after everything else that
+   it does before it sleeps, and before everything else when it wakes up.
+   Threads wait while a menu is open or a window is resized, as the run
+   loop is in another mode then.  */
+static void
+ns_observe_run_loop (void)
+{
+  static bool done;
+  if (done)
+    return;
+  done = true;
+
+  CFRunLoopObserverRef sleeps
+    = CFRunLoopObserverCreate (NULL, kCFRunLoopBeforeWaiting, true,
+			       LONG_MAX, ns_run_loop_sleeps, NULL);
+  CFRunLoopObserverRef wakes
+    = CFRunLoopObserverCreate (NULL, kCFRunLoopAfterWaiting, true,
+			       LONG_MIN, ns_run_loop_sleeps, NULL);
+  CFRunLoopAddObserver (CFRunLoopGetMain (), sleeps, kCFRunLoopDefaultMode);
+  CFRunLoopAddObserver (CFRunLoopGetMain (), wakes, kCFRunLoopDefaultMode);
+  CFRelease (sleeps);
+  CFRelease (wakes);
+}
+
+#endif	/* NS_IMPL_COCOA */
+
+static void
+ns_wait_for_events (void *ignore)
+{
+#ifdef NS_IMPL_COCOA
+  ns_observe_run_loop ();
+  bool waiting = ns_select_waiting;
+  ns_select_waiting = true;
+#endif
+  [NSApp run];
+#ifdef NS_IMPL_COCOA
+  ns_select_waiting = waiting;
+#endif
+}
 
 static int
 ns_select_1 (int nfds, fd_set *readfds, fd_set *writefds,
@@ -5410,7 +5480,8 @@ ns_select_1 (int nfds, fd_set *readfds, fd_set *writefds,
   block_input ();
   ns_init_events (&event);
 
-  [NSApp run];
+  /* Garbage collections by other threads scan the stack.  */
+  flush_stack_call_func (ns_wait_for_events, NULL);
 
   ns_finish_events ();
   if (nr > 0 && readfds)
@@ -5453,6 +5524,11 @@ ns_select_1 (int nfds, fd_set *readfds, fd_set *writefds,
       errno = EINTR;
       result = -1;
     }
+
+  /* What happened while other threads ran.  */
+  int err = errno;
+  signal_thread_error ();
+  errno = err;
 
   return result;
 }
