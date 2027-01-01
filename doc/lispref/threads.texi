@@ -41,6 +41,13 @@ thread-specific.
 closure is an object like any other in Emacs Lisp, and bindings in a
 closure are shared by any threads invoking the closure.
 
+@cindex timers, and threads
+  Timers run in the main thread (@pxref{Timers}), except those of
+@code{with-timeout} in another thread.  A thread can therefore use
+@code{(run-at-time 0 nil @var{function})} to have @var{function} called
+in the main thread, which is the only one that can make or change a
+window of the window system on macOS.
+
 @menu
 * Basic Thread Functions::      Basic thread functions.
 * Mutexes::                     Mutexes allow exclusive access to data.
