@@ -81,9 +81,23 @@ extern volatile int interrupt_input_blocked;
 
 
 
+/* True if the main thread has released the global lock other than by
+   waiting for a condition variable.  */
+static bool volatile main_thread_released_lock;
+
+/* Return true if the main thread has the global lock.  The handler of a
+   signal in the main thread can call this.  */
+bool
+main_thread_has_lock (void)
+{
+  return !main_thread_released_lock && !main_thread.s.wait_condvar;
+}
+
 void
 release_global_lock (void)
 {
+  if (current_thread == &main_thread.s)
+    main_thread_released_lock = true;
   sys_mutex_unlock (&global_lock);
 }
 
@@ -137,6 +151,9 @@ switch_to_thread (struct thread_state *self)
 			     (prev_thread ? prev_thread->m_current_buffer
 			      : exited_thread_buffer));
     }
+
+  if (self == &main_thread.s)
+    main_thread_released_lock = false;
 
 #if defined HAVE_ANDROID && !defined ANDROID_STUBIFY
   /* This step is performed in android_select when built without
@@ -649,16 +666,36 @@ really_call_select (void *arg)
   struct select_args *sa = arg;
   struct thread_state *self = current_thread;
   sigset_t oldset;
+  bool pselect_unblocks = false;
 
   block_interrupt_signal (&oldset);
+#if (defined FORWARD_SIGNAL_TO_MAIN_THREAD			\
+     && (!defined HAVE_ANDROID || defined ANDROID_STUBIFY))
+  /* A fatal signal would be lost if it arrived before pselect waits, as
+     its handler only records it from now on.  */
+  if (main_thread_p (self) && !sa->sigmask)
+    {
+      sigset_t blocked;
+      sigemptyset (&blocked);
+      sigaddset (&blocked, SIGTERM);
+      sigaddset (&blocked, SIGHUP);
+      pthread_sigmask (SIG_BLOCK, &blocked, 0);
+      sa->sigmask = &oldset;
+      pselect_unblocks = true;
+    }
+#endif
   self->not_holding_lock = 1;
   release_global_lock ();
-  restore_signal_mask (&oldset);
+  if (!pselect_unblocks)
+    restore_signal_mask (&oldset);
 
   sa->result = (sa->func) (sa->max_fds, sa->rfds, sa->wfds, sa->efds,
 			   sa->timeout, sa->sigmask);
 
   release_select_lock ();
+
+  if (pselect_unblocks)
+    restore_signal_mask (&oldset);
 
   block_interrupt_signal (&oldset);
   /* If we were interrupted by C-g while inside sa->func above, the

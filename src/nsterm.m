@@ -5425,6 +5425,14 @@ ns_select (int nfds, fd_set *readfds, fd_set *writefds,
 		      timeout, sigmask);
 }
 
+/* Make ns_select return soon.  A signal handler can call this.  */
+void
+ns_wake_from_signal (void)
+{
+  char c = 'i';
+  emacs_write_sig (selfds[1], &c, 1);
+}
+
 #ifdef HAVE_PTHREAD
 void
 ns_run_loop_break (void)
@@ -6932,8 +6940,13 @@ not_in_argv (NSString *arg)
           FD_ZERO (&fds);
           FD_SET (selfds[0], &fds);
           result = pselect (selfds[0]+1, &fds, NULL, NULL, NULL, NULL);
-          if (result > 0 && read (selfds[0], &c, 1) == 1 && c == 'g')
-	    waiting = 0;
+          if (result > 0 && read (selfds[0], &c, 1) == 1)
+	    {
+	      if (c == 'g')
+		waiting = 0;
+	      else if (c == 'i')
+		ns_send_appdefined (-1);
+	    }
         }
       else
         {
@@ -6973,8 +6986,8 @@ not_in_argv (NSString *arg)
             {
               if (FD_ISSET (selfds[0], &readfds))
                 {
-                  if (read (selfds[0], &c, 1) == 1 && c == 's')
-		    waiting = 1;
+                  if (read (selfds[0], &c, 1) == 1 && c == 'i')
+		    ns_send_appdefined (-1);
                 }
               else
                 {

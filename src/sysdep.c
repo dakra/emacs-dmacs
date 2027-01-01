@@ -123,6 +123,10 @@ along with GNU Emacs.  If not, see <https://www.gnu.org/licenses/>.  */
 #include "process.h"
 #include "cm.h"
 
+#ifdef HAVE_NS
+#include "nsterm.h"
+#endif
+
 #ifdef WINDOWSNT
 # include <direct.h>
 /* In process.h which conflicts with the local copy.  */
@@ -1832,6 +1836,9 @@ static time_t pending_fatal_signal_time;
 static bool
 kill_emacs_unsafe_p (void)
 {
+  /* Another thread may run Lisp code.  */
+  if (!main_thread_p (current_thread) || !main_thread_has_lock ())
+    return true;
 #if defined HAVE_X_WINDOWS || defined HAVE_PGTK
   /* While a menu or dialog is open, Emacs waits with input blocked.  */
   if (input_blocked_p () && !popup_activated ())
@@ -1861,17 +1868,26 @@ handle_fatal_signal (int sig)
 	  pending_fatal_signal_time = time (NULL);
 	}
       pending_signals = true;
+#ifdef HAVE_NS
+      if (x_display_list)
+	ns_wake_from_signal ();
+#endif
     }
   else
     terminate_due_to_signal (sig, 40);
 }
 
-/* End Emacs if a fatal signal is pending.  */
+/* End Emacs if a fatal signal is pending.  Another thread leaves this to
+   the main thread.  */
 void
 handle_pending_fatal_signal (void)
 {
   int sig = pending_fatal_signal;
-  if (sig && !fatal_error_in_progress)
+  if (!sig || fatal_error_in_progress)
+    return;
+  if (!main_thread_p (current_thread))
+    pending_signals = true;
+  else
     {
       /* Block the same signals as in a handler.  */
       pthread_sigmask (SIG_SETMASK, &process_fatal_action.sa_mask, 0);
