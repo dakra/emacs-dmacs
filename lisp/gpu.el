@@ -459,7 +459,10 @@ The window system still handles events, menus, and scroll bars."
       (add-hook 'enable-theme-functions #'gpu--update-window-border)
       (add-hook 'disable-theme-functions #'gpu--update-window-border)
       (gpu--update-window-dim)
-      (gpu--update-window-border))
+      (gpu--update-window-border)
+      (advice-add 'window-divider-mode-apply :after
+                  #'gpu--note-window-dividers)
+      (gpu--update-window-shape))
     (gpu--update-window-flash)
     (gpu--update-child-frame-fade)
     (gpu--update-child-frame-corner-radius)
@@ -610,17 +613,21 @@ describes.  A present with several reasons counts for each."
 ;; ---------------------------------------------------------------------------
 ;; Selected-window border
 
-(declare-function gpu-selected-window-border "gfxfns.c" (frame width color))
+(declare-function gpu-selected-window-border "gfxfns.c"
+                  (frame width color &optional others))
 
 (defun gpu--set-window-border (symbol value)
-  "Set SYMBOL to VALUE and update the selected-window border."
+  "Set SYMBOL to VALUE and update the borders of windows."
   (set-default symbol value)
-  (gpu--update-window-border))
+  (gpu--update-window-border)
+  ;; The borders are in the gap.
+  (gpu--update-window-shape))
 
 (defcustom gpu-window-border-width 2
   "Width in pixels of the border around the selected window, or nil for none.
-The border is drawn over the edge of the window, and only in the frame
-that has the input focus."
+The border is drawn over the edge of the window, or around the window if
+there is a gap (see `gpu-window-gap'), and only in the frame that has the
+input focus."
   :type '(choice (const :tag "No border" nil)
                  (natnum :tag "Pixels"))
   :initialize #'custom-initialize-default
@@ -635,6 +642,101 @@ The value is either a color name or a face whose foreground is used."
   :initialize #'custom-initialize-default
   :set #'gpu--set-window-border
   :group 'gpu)
+
+(defcustom gpu-inactive-window-border-color nil
+  "Color of the border around the windows other than the selected one.
+The value is either a color name, a face whose foreground is used, or nil
+for no border.  The border is as wide as `gpu-window-border-width'.  In a
+frame that does not have the input focus, all windows have it."
+  :type '(choice (const :tag "No border" nil)
+                 (face :tag "Foreground of face")
+                 (color :tag "Color"))
+  :initialize #'custom-initialize-default
+  :set #'gpu--set-window-border
+  :group 'gpu)
+
+(declare-function gpu-window-shape "gfxfns.c" (radius gap))
+
+(defun gpu--set-window-shape (symbol value)
+  "Set SYMBOL to VALUE and update the corners and the gaps of windows."
+  (set-default symbol value)
+  (gpu--update-window-shape))
+
+(defcustom gpu-window-corner-radius nil
+  "Radius of the round corners of windows, in pixels.
+If nil, the corners are square.  Outside of the corners is the color of
+the frame's internal border.  The minibuffer window and the windows of
+child frames keep their corners, and a scroll bar covers those on its
+side."
+  :type '(choice (const :tag "Square corners" nil)
+                 (number :tag "Pixels"))
+  :initialize #'custom-initialize-default
+  :set #'gpu--set-window-shape
+  :group 'gpu)
+
+(defcustom gpu-window-gap nil
+  "Width of the gap between windows and around them, in pixels.
+The room for the borders of the windows comes on top of that.  The frame
+keeps its size, so the windows get smaller.  The gap has the color of the
+face `internal-border', by default the background of the frame.
+
+The gap takes the place of the window dividers and of the frame's
+internal border.  While there is one, `window-divider-mode' has no visible
+effect; its dividers appear when the value is nil, for no gap.  Child
+frames have no gap."
+  :type '(choice (const :tag "No gap" nil)
+                 (natnum :tag "Pixels"))
+  :initialize #'custom-initialize-default
+  :set #'gpu--set-window-shape
+  :group 'gpu)
+
+(defun gpu--update-window-gap (frame)
+  "Apply `gpu-window-gap' to FRAME.
+While there is a gap, the frame parameter `gpu--gap' is a list with an
+element (PARAMETER WIDTH OLD) for each frame parameter that makes room
+for it: the width that it has for the gap, and the one without a gap."
+  (let ((before (frame-parameter frame 'gpu--gap))
+        ;; The windows make room for the gap.
+        (frame-inhibit-implied-resize t))
+    (when (or gpu-window-gap before)
+      (let ((after
+             (mapcar
+              (pcase-lambda (`(,parameter . ,borders))
+                (let ((width (or (frame-parameter frame parameter) 0))
+                      (entry (assq parameter before)))
+                  (list parameter
+                        (and gpu-window-gap
+                             (+ gpu-window-gap
+                                (* borders (or gpu-window-border-width 0))))
+                        ;; Another width was set while there was a gap.
+                        (if (eql width (nth 1 entry)) (nth 2 entry) width))))
+              '((right-divider-width . 2)
+                (bottom-divider-width . 2)
+                (internal-border-width . 1)))))
+        (modify-frame-parameters
+         frame `((gpu--gap . ,(and gpu-window-gap after))
+                 ,@(mapcar (pcase-lambda (`(,parameter ,width ,old))
+                             (cons parameter (or width old)))
+                           after)))))))
+
+(defun gpu--note-window-dividers (&rest _)
+  "Keep the gap after `window-divider-mode-apply' set the dividers."
+  (dolist (frame (frame-list))
+    (when-let* ((gap (frame-parameter frame 'gpu--gap)))
+      ;; The dividers have the widths for no gap now.
+      (set-frame-parameter frame 'gpu--gap
+                           (list (assq 'internal-border-width gap)))))
+  (gpu--update-window-shape))
+
+(defun gpu--update-window-shape ()
+  "Apply `gpu-window-corner-radius' and `gpu-window-gap'."
+  (when (fboundp 'gpu-window-shape)
+    (with-demoted-errors "GPU window corners: %S"
+      (gpu-window-shape gpu-window-corner-radius gpu-window-gap)
+      (dolist (frame (frame-list))
+        (when (and (gpu-frame-enabled-p frame)
+                   (not (frame-parameter frame 'parent-frame)))
+          (gpu--update-window-gap frame))))))
 
 (declare-function gpu-window-dim "gfxfns.c" (opacity &optional color))
 
@@ -826,16 +928,19 @@ keep the font's glyphs."
   :group 'gpu)
 
 (defun gpu--update-window-border (&rest _)
-  "Apply the selected-window border options to all GPU frames."
+  "Apply the window border options to all GPU frames."
   (when (fboundp 'gpu-selected-window-border)
     (dolist (frame (frame-list))
       (when (display-graphic-p frame)
         (with-demoted-errors "GPU window border: %S"
-          (gpu-selected-window-border
-           frame gpu-window-border-width
-           (if (symbolp gpu-window-border-color)
-               (face-foreground gpu-window-border-color frame 'default)
-             gpu-window-border-color)))))))
+          (apply #'gpu-selected-window-border
+                 frame gpu-window-border-width
+                 (mapcar (lambda (color)
+                           (if (and color (symbolp color))
+                               (face-foreground color frame 'default)
+                             color))
+                         (list gpu-window-border-color
+                               gpu-inactive-window-border-color))))))))
 
 ;; ---------------------------------------------------------------------------
 ;; Buffer-switch transitions

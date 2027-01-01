@@ -1512,21 +1512,12 @@ gfx_clear_frame_area (struct frame *f, int x, int y, int width, int height)
   gfx_drv->fill_rect (f, x, y, width, height, gfx_background_color (f));
 }
 
-/* Draw the internal border of F.  A render cycle must be open.  */
-static void
-gfx_draw_internal_border (struct frame *f)
+/* The color of F's internal border: the background of the face
+   internal-border, or child-frame-border for a child frame, honoring face
+   remapping.  */
+unsigned long
+gfx_internal_border_color (struct frame *f)
 {
-  int border = FRAME_INTERNAL_BORDER_WIDTH (f);
-  if (border <= 0 || !FRAME_LIVE_P (f)) return;
-
-  /* Port of ns_clear_under_internal_border: the border is painted with
-     the internal-border face background (child-frame-border for child
-     frames), honoring face remapping, and skips the top margin rows
-     (menu/tool/tab bars).  */
-  int width = FRAME_PIXEL_WIDTH (f);
-  int height = FRAME_PIXEL_HEIGHT (f);
-  int margin = FRAME_TOP_MARGIN_HEIGHT (f);
-  int bottom_margin = FRAME_BOTTOM_MARGIN_HEIGHT (f);
   int face_id =
     (FRAME_PARENT_FRAME (f)
      ? (!NILP (Vface_remapping_alist)
@@ -1540,7 +1531,23 @@ gfx_draw_internal_border (struct frame *f)
     face = FACE_FROM_ID_OR_NULL (f, DEFAULT_FACE_ID);
   unsigned long bg = face ? face->background
                           : gfx_drv->frame_background (f);
-  bg = gfx_bg (f, bg, GFX_BG_FRINGE);
+  return gfx_bg (f, bg, GFX_BG_FRINGE);
+}
+
+/* Draw the internal border of F.  A render cycle must be open.  */
+static void
+gfx_draw_internal_border (struct frame *f)
+{
+  int border = FRAME_INTERNAL_BORDER_WIDTH (f);
+  if (border <= 0 || !FRAME_LIVE_P (f)) return;
+
+  /* Port of ns_clear_under_internal_border, which skips the top margin
+     rows (menu/tool/tab bars).  */
+  int width = FRAME_PIXEL_WIDTH (f);
+  int height = FRAME_PIXEL_HEIGHT (f);
+  int margin = FRAME_TOP_MARGIN_HEIGHT (f);
+  int bottom_margin = FRAME_BOTTOM_MARGIN_HEIGHT (f);
+  unsigned long bg = gfx_internal_border_color (f);
   gfx_drv->comp (f)->next.corner_color = bg;
 
   gfx_drv->fill_rect (f, 0, margin, width, border, bg);
@@ -2056,7 +2063,10 @@ gfx_draw_window_divider (struct window *w, int x0, int x1, int y0, int y1)
   unsigned long color_last
     = gfx_border_color (f, face_last ? face_last->foreground : fg);
 
-  if ((y1 - y0 > x1 - x0) && (x1 - x0 >= 3))
+  if (gfx_settings.window_gap && !FRAME_PARENT_FRAME (f))
+    gfx_drv->fill_rect (f, x0, y0, x1 - x0, y1 - y0,
+                        gfx_internal_border_color (f));
+  else if ((y1 - y0 > x1 - x0) && (x1 - x0 >= 3))
     {
       /* Vertical divider >= 3px wide: distinct first/last columns.  */
       gfx_drv->fill_rect (f, x0, y0, 1, y1 - y0, color_first);

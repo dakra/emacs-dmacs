@@ -188,18 +188,22 @@ fragment float4 text_fragment(BlitOut in [[stage_in]],
   return mix(c.cursor, c.back, min(1.5 * max3(d.r, d.g, d.b), 1.0));
 }
 
-// The border along the arc of a round corner.  The texture coordinate is
-// the position relative to the center of the arc, in pixels.
+// The border along the arc of a round corner, and what is outside of it.
+// The texture coordinate is the position relative to the center of the arc,
+// in pixels.
 struct Corner {
-  float4 color;
-  float inner;    // the radius inside of the border
+  float4 color, outside;
+  float inner, outer;    // the radii of the border
 };
 fragment GlyphFragOut corner_fragment(BlitOut in [[stage_in]],
                                       constant Corner &c [[buffer(0)]]) {
-  float cover = saturate(length(in.texCoord) - c.inner + 0.5);
+  float2 cover = saturate(length(in.texCoord)
+                          - float2(c.inner, c.outer) + 0.5);
   GlyphFragOut out;
-  out.color  = float4(c.color.rgb * c.color.a, c.color.a) * cover;
-  out.factor = float4(cover);
+  out.color  = (float4(c.color.rgb * c.color.a, c.color.a)
+                * (cover.x - cover.y)
+                + float4(c.outside.rgb * c.outside.a, c.outside.a) * cover.y);
+  out.factor = float4(cover.x);
   return out;
 }
 
@@ -1492,7 +1496,7 @@ mtl_draw_overlay (void *data, const struct gfx_quad *q)
       [o->enc setVertexBytes:vertices length:sizeof vertices atIndex:0];
       [o->enc setFragmentTexture:o->snapshot atIndex:0];
     }
-  else if (q->kind == GFX_QUAD_CORNER)
+  else if (q->kind == GFX_QUAD_CORNER || q->kind == GFX_QUAD_WINDOW_CORNER)
     {
       const struct gfx_scene *s = o->scene;
       float scale = o->target.width / w;
@@ -1505,10 +1509,26 @@ mtl_draw_overlay (void *data, const struct gfx_quad *q)
           vertices[i].u = (x - q->x[2]) * scale;
           vertices[i].v = (y - q->y[2]) * scale;
         }
-      /* The layer cuts off what is outside of the arc.  */
-      float corner[8] = { [3] = GFX_COLOR_OPACITY (s->corner_color),
-                          (s->corner_radius - s->corner_width) * scale };
-      unpack_color (s->corner_color, &corner[0], &corner[1], &corner[2]);
+      float corner[12];
+      if (q->kind == GFX_QUAD_CORNER)
+        {
+          unpack_color (s->corner_color, &corner[0], &corner[1], &corner[2]);
+          corner[3] = GFX_COLOR_OPACITY (s->corner_color);
+          corner[8] = (s->corner_radius - s->corner_width) * scale;
+          /* The layer cuts off what is outside of the arc.  No pixel is
+             this far from its center.  */
+          corner[9] = 2 * s->corner_radius * scale + 1;
+        }
+      else
+        {
+          float radius = fabsf (q->x[2] - q->x[0]);
+          corner[0] = q->r, corner[1] = q->g, corner[2] = q->b;
+          corner[3] = q->a;
+          corner[8] = (radius - (q->a > 0 ? s->border_width : 0)) * scale;
+          corner[9] = radius * scale;
+        }
+      unpack_color (s->gap_color, &corner[4], &corner[5], &corner[6]);
+      corner[7] = GFX_COLOR_OPACITY (s->gap_color);
       [o->enc setRenderPipelineState:g_corner_pipeline];
       [o->enc setVertexBytes:vertices length:sizeof vertices atIndex:0];
       [o->enc setFragmentBytes:corner length:sizeof corner atIndex:0];

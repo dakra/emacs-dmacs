@@ -517,7 +517,7 @@ gfx_marked_window (struct frame *f)
 
 /* The rect of window W of F, without W's dividers.  Where W touches the
    frame's internal border, the rect extends up to OUTSET pixels into
-   it.  */
+   it, and as far into a gap between the windows.  */
 static struct gfx_rect
 gfx_window_rect (struct frame *f, struct window *w, int outset)
 {
@@ -525,15 +525,18 @@ gfx_window_rect (struct frame *f, struct window *w, int outset)
   int x0 = WINDOW_LEFT_EDGE_X (w), y0 = WINDOW_TOP_EDGE_Y (w);
   int x1 = WINDOW_RIGHT_EDGE_X (w), y1 = WINDOW_BOTTOM_EDGE_Y (w);
 
+  /* How far it extends into a divider.  Two windows share the gap.  */
+  int inset = 0;
+  if (gfx_settings.window_gap && !FRAME_PARENT_FRAME (f))
+    inset = min (outset, min (FRAME_RIGHT_DIVIDER_WIDTH (f),
+			      FRAME_BOTTOM_DIVIDER_WIDTH (f)) / 2);
   outset = min (border, outset);
   bool right = x1 == FRAME_PIXEL_WIDTH (f) - border;
   bool bottom = y1 == FRAME_PIXEL_HEIGHT (f) - border;
-  x1 += right ? outset : - WINDOW_RIGHT_DIVIDER_WIDTH (w);
-  y1 += bottom ? outset : - WINDOW_BOTTOM_DIVIDER_WIDTH (w);
-  if (x0 == border)
-    x0 -= outset;
-  if (y0 == border + FRAME_TOP_MARGIN_HEIGHT (f))
-    y0 -= outset;
+  x1 += right ? outset : inset - WINDOW_RIGHT_DIVIDER_WIDTH (w);
+  y1 += bottom ? outset : inset - WINDOW_BOTTOM_DIVIDER_WIDTH (w);
+  x0 -= x0 == border ? outset : inset;
+  y0 -= y0 == border + FRAME_TOP_MARGIN_HEIGHT (f) ? outset : inset;
   return (struct gfx_rect) { x0, y0, x1 - x0, y1 - y0 };
 }
 
@@ -548,6 +551,28 @@ static bool
 gfx_rect_empty_p (struct gfx_rect r)
 {
   return r.width <= 0 || r.height <= 0;
+}
+
+/* Add the rects of W, its next siblings and the windows in them, with
+   their borders, to the COUNT rects in RECTS, and return the new count.
+   Set *INDEX to the place of MARKED.  */
+static int
+gfx_add_windows (struct frame *f, struct window *w, struct window *marked,
+		 int *index, struct gfx_rect *rects, int count)
+{
+  const struct gfx_scene *s = &gfx_frame_comp (f)->next;
+  for (; w; w = NILP (w->next) ? NULL : XWINDOW (w->next))
+    if (WINDOWP (w->contents))
+      count = gfx_add_windows (f, XWINDOW (w->contents), marked, index,
+			       rects, count);
+    else if (!MINI_WINDOW_P (w) && count < GFX_WINDOWS_MAX)
+      {
+	if (w == marked)
+	  *index = count;
+	bool border_p = w == marked || s->outline;
+	rects[count++] = gfx_window_rect (f, w, border_p ? s->border_width : 0);
+      }
+  return count;
 }
 
 /* The window that gfx_marked_window returned last for any frame, NULL
@@ -565,14 +590,28 @@ gfx_update_window_marks (struct frame *f, bool force)
   bool dim = gfx_settings.window_dim > 0;
   struct window *w = gfx_marked_window (f);
   struct gfx_rect border = { 0 }, dimmed = { 0 }, lit = { 0 };
+  struct gfx_rect windows[GFX_WINDOWS_MAX];
+  int count = 0, marked = -1;
+  /* How far a window reaches into the internal border for the overlays.  */
+  int outset = INT_MAX;
+  if (!FRAME_PARENT_FRAME (f)
+      && (gfx_settings.window_radius > 0 || gfx_settings.window_gap
+	  || (s->border_width > 0 && s->outline)))
+    {
+      outset = s->border_width;
+      count = gfx_add_windows (f, XWINDOW (FRAME_ROOT_WINDOW (f)), w, &marked,
+			       windows, 0);
+      s->window_radius = gfx_settings.window_radius;
+      s->gap_color = gfx_internal_border_color (f);
+    }
   /* The border uses the frame's internal border where the window touches
      it, so that less of the window is covered.  */
   if (w && s->border_width > 0)
     border = gfx_window_rect (f, w, s->border_width);
   if (w && dim)
     {
-      dimmed = gfx_window_rect (f, XWINDOW (FRAME_ROOT_WINDOW (f)), INT_MAX);
-      lit = gfx_window_rect (f, w, INT_MAX);
+      dimmed = gfx_window_rect (f, XWINDOW (FRAME_ROOT_WINDOW (f)), outset);
+      lit = gfx_window_rect (f, w, outset);
     }
 
   /* A window flashes when it is marked instead of another one, and the
@@ -584,7 +623,7 @@ gfx_update_window_marks (struct frame *f, bool force)
       if (gfx_settings.window_flash > 0
 	  && gfx_settings.window_flash_opacity > 0 && gfx_marked_last)
 	{
-	  s->flash = gfx_window_rect (f, w, INT_MAX);
+	  s->flash = gfx_window_rect (f, w, outset);
 	  s->flash_start = now;
 	  s->flash_duration = gfx_settings.window_flash;
 	  s->flash_opacity = gfx_settings.window_flash_opacity;
@@ -600,7 +639,7 @@ gfx_update_window_marks (struct frame *f, bool force)
     }
   else if (w && now < s->flash_start + s->flash_duration)
     {
-      struct gfx_rect r = gfx_window_rect (f, w, INT_MAX);
+      struct gfx_rect r = gfx_window_rect (f, w, outset);
       flash = !gfx_rect_equal_p (r, s->flash);
       s->flash = r;
     }
@@ -608,11 +647,17 @@ gfx_update_window_marks (struct frame *f, bool force)
   if (gfx_rect_equal_p (border, s->border)
       && gfx_rect_equal_p (dimmed, s->dimmed)
       && gfx_rect_equal_p (lit, s->lit)
-      && !(force && w && (s->border_width > 0 || dim)) && !flash)
+      && count == s->window_count && marked == s->window_marked
+      && memcmp (windows, s->windows, count * sizeof *windows) == 0
+      && !(force && ((w && (s->border_width > 0 || dim)) || count > 0))
+      && !flash)
     return;
   s->border = border;
   s->dimmed = dimmed;
   s->lit = lit;
+  memcpy (s->windows, windows, count * sizeof *windows);
+  s->window_count = count;
+  s->window_marked = marked;
   if (FRAME_VISIBLE_P (f))
     gfx_drv->present (f);
 }
@@ -990,6 +1035,48 @@ gfx_paint_corners (struct gfx_painter *p, const struct gfx_scene *s)
     }
 }
 
+/* Paint the round corners of the windows of S, or else the straight part of
+   their borders.  */
+static void
+gfx_paint_windows (struct gfx_painter *p, const struct gfx_scene *s,
+		   bool corners)
+{
+  for (int i = 0; i < s->window_count; i++)
+    {
+      struct gfx_rect r = s->windows[i];
+      bool marked = i == s->window_marked;
+      unsigned long color = marked ? s->border_color : s->outline_color;
+      int most = min (r.width, r.height) / 2;
+      float radius = min (s->window_radius, most);
+      float t = marked || s->outline ? min (s->border_width, most) : 0;
+      float x0 = r.x, x1 = x0 + r.width, y0 = r.y, y1 = y0 + r.height;
+      if (!corners)
+	{
+	  float width = r.width - 2 * radius, height = r.height - 2 * radius;
+	  gfx_paint_rect (p, GFX_QUAD_COLOR, x0 + radius, y0, width, t,
+			  color, 1);
+	  gfx_paint_rect (p, GFX_QUAD_COLOR, x0 + radius, y1 - t, width, t,
+			  color, 1);
+	  gfx_paint_rect (p, GFX_QUAD_COLOR, x0, y0 + radius, t, height,
+			  color, 1);
+	  gfx_paint_rect (p, GFX_QUAD_COLOR, x1 - t, y0 + radius, t, height,
+			  color, 1);
+	  continue;
+	}
+      struct gfx_quad q = gfx_colored_quad (GFX_QUAD_WINDOW_CORNER, color,
+					    t > 0 ? 1 : 0);
+      for (int j = 0; j < 4 && radius > 0; j++)
+	{
+	  float x = corner_x[j] ? x1 : x0, y = corner_y[j] ? y1 : y0;
+	  q.x[0] = q.x[3] = x;
+	  q.y[0] = q.y[1] = y;
+	  q.x[1] = q.x[2] = x + (corner_x[j] ? -1 : 1) * radius;
+	  q.y[2] = q.y[3] = y + (corner_y[j] ? -1 : 1) * radius;
+	  p->draw (p->data, &q);
+	}
+    }
+}
+
 /* Paint a ring around X, Y between the radii INNER and OUTER.  */
 static void
 gfx_paint_ring (struct gfx_painter *p, float x, float y,
@@ -1157,8 +1244,19 @@ gfx_comp_draw (struct gfx_comp *c, double now,
   else if (old > 0)
     gfx_paint_rect (p, GFX_QUAD_SNAPSHOT, 0, 0, s->width, s->height, 0, old);
 
-  if (s->dim > 0 && !gfx_rect_empty_p (s->lit)
-      && !gfx_rect_empty_p (s->dimmed))
+  if (s->dim > 0 && s->window_count > 0 && s->window_marked >= 0)
+    {
+      /* What is between the windows is not dimmed.  */
+      for (int i = 0; i < s->window_count; i++)
+	if (i != s->window_marked)
+	  {
+	    struct gfx_rect r = s->windows[i];
+	    gfx_paint_rect (p, GFX_QUAD_COLOR, r.x, r.y, r.width, r.height,
+			    s->dim_color, s->dim);
+	  }
+    }
+  else if (s->dim > 0 && !gfx_rect_empty_p (s->lit)
+	   && !gfx_rect_empty_p (s->dimmed))
     {
       /* The rows above and below the selected window, and what is beside
 	 it.  */
@@ -1194,7 +1292,9 @@ gfx_comp_draw (struct gfx_comp *c, double now,
 	}
     }
 
-  if (s->border_width > 0 && !gfx_rect_empty_p (s->border))
+  gfx_paint_windows (p, s, false);
+  if (s->window_marked < 0
+      && s->border_width > 0 && !gfx_rect_empty_p (s->border))
     {
       struct gfx_rect b = s->border;
       gfx_paint_outline (p, b.x, b.y, b.width, b.height,
@@ -1205,6 +1305,8 @@ gfx_comp_draw (struct gfx_comp *c, double now,
   if (gfx_settings.animations)
     gfx_paint_cursor (p, &c->animator);
 
+  /* A cursor can reach into a corner, too.  */
+  gfx_paint_windows (p, s, true);
   if (corners && !appears)
     gfx_paint_corners (p, s);
 }

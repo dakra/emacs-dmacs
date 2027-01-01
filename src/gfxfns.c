@@ -208,13 +208,16 @@ DEFUN ("gpu-animation-status", Fgpu_animation_status, Sgpu_animation_status,
 }
 
 DEFUN ("gpu-selected-window-border", Fgpu_selected_window_border,
-       Sgpu_selected_window_border, 3, 3, 0,
+       Sgpu_selected_window_border, 3, 4, 0,
        doc: /* Set the border drawn around the selected window of FRAME.
 WIDTH is its width in pixels, or nil for no border.  COLOR is a color
 name.  The border shows only while FRAME has the input focus; call this
-again when the focus changes.  Return nil if FRAME does not use the GPU
-backend, t otherwise.  */)
-  (Lisp_Object frame, Lisp_Object width, Lisp_Object color)
+again when the focus changes.  OTHERS is the color of a border around the
+other windows, or nil for none; while FRAME does not have the focus, the
+selected window has that one, too.  Return nil if FRAME does not use the
+GPU backend, t otherwise.  */)
+  (Lisp_Object frame, Lisp_Object width, Lisp_Object color,
+   Lisp_Object others)
 {
   CHECK_LIVE_FRAME (frame);
   struct frame *f = XFRAME (frame);
@@ -223,19 +226,57 @@ backend, t otherwise.  */)
     return Qnil;
 
   int w = NILP (width) ? 0 : check_integer_range (width, 0, INT_MAX);
-  Emacs_Color c = { 0 };
-  if (w > 0)
+  Emacs_Color c[2] = { 0 };
+  Lisp_Object names[] = { color, others };
+  for (int i = 0; w > 0 && i < (NILP (others) ? 1 : 2); i++)
     {
-      CHECK_STRING (color);
-      if (!FRAME_TERMINAL (f)->defined_color_hook (f, SSDATA (color), &c,
+      CHECK_STRING (names[i]);
+      if (!FRAME_TERMINAL (f)->defined_color_hook (f, SSDATA (names[i]), &c[i],
 						   true, false))
-	error ("Undefined color: %s", SDATA (color));
+	error ("Undefined color: %s", SDATA (names[i]));
     }
   struct gfx_scene *s = &comp->next;
-  bool changed = w != s->border_width || c.pixel != s->border_color;
+  bool changed = (w != s->border_width || c[0].pixel != s->border_color
+		  || !NILP (others) != s->outline
+		  || c[1].pixel != s->outline_color);
   s->border_width = w;
-  s->border_color = c.pixel;
+  s->border_color = c[0].pixel;
+  s->outline = !NILP (others);
+  s->outline_color = c[1].pixel;
   gfx_update_window_marks (f, changed);
+  return Qt;
+}
+
+DEFUN ("gpu-window-shape", Fgpu_window_shape, Sgpu_window_shape, 2, 2, 0,
+       doc: /* Set the radius of the corners of windows, and what separates them.
+RADIUS is a number of pixels; with zero or nil the corners are square.
+If GAP is non-nil, the dividers between windows have the color of the
+frame's internal border.  Neither has an effect on child frames and on
+the minibuffer window.  */)
+  (Lisp_Object radius, Lisp_Object gap)
+{
+  double r = 0;
+  if (!NILP (radius))
+    {
+      CHECK_NUMBER (radius);
+      r = XFLOATINT (radius);
+      if (!(r >= 0.0 && r <= 1000.0))
+	error ("gpu-window-shape: RADIUS must be 0-1000");
+    }
+  bool redraw = gfx_settings.window_gap != !NILP (gap);
+  gfx_settings.window_radius = r;
+  gfx_settings.window_gap = !NILP (gap);
+
+  Lisp_Object tail, frame;
+  FOR_EACH_FRAME (tail, frame)
+    {
+      struct frame *f = XFRAME (frame);
+      if (FRAME_PARENT_FRAME (f) || !gfx_frame_comp (f))
+	continue;
+      if (redraw)
+	SET_FRAME_GARBAGED (f);
+      gfx_update_window_marks (f, true);
+    }
   return Qt;
 }
 
@@ -606,6 +647,7 @@ syms_of_gfxfns (void)
   defsubr (&Sgpu_animations);
   defsubr (&Sgpu_animation_status);
   defsubr (&Sgpu_selected_window_border);
+  defsubr (&Sgpu_window_shape);
   defsubr (&Sgpu_window_dim);
   defsubr (&Sgpu_window_flash);
   defsubr (&Sgpu_child_frame_fade);

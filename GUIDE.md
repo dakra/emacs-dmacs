@@ -440,6 +440,9 @@ The effects are on from the start.
   ;; Windows and popups
   (gpu-window-border-width 2)           ; nil: no border
   (gpu-window-border-color 'window-divider) ; a face or a color, "#30586c"
+  (gpu-inactive-window-border-color nil) ; likewise, for the other windows
+  (gpu-window-corner-radius nil)        ; 10: round corners, in pixels
+  (gpu-window-gap nil)                  ; 6: pixels between the windows
   (gpu-inactive-window-dim nil)         ; 0.15: dim the other windows
   (gpu-inactive-window-dim-color nil)   ; "black": dim them with this color
   (gpu-window-flash 0.4)                ; seconds, nil: no flash

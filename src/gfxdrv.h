@@ -288,6 +288,7 @@ extern bool gfx_blank_p (struct frame *f);
 
 /* The background color of F, with its opacity (see GFX_COLOR_OPACITY).  */
 extern unsigned long gfx_background_color (struct frame *f);
+extern unsigned long gfx_internal_border_color (struct frame *f);
 extern float gfx_background_opacity (struct frame *f, enum gfx_bg_kind kind);
 extern bool gfx_image_p (struct frame *f);
 extern bool gfx_frame_gpu_p (struct frame *f);

@@ -101,6 +101,12 @@ struct gfx_settings
      for square corners.  */
   float child_radius;
 
+  /* The same for the windows of a frame that is not a child frame, and
+     whether the dividers between them are a gap in the color of the
+     frame's internal border.  */
+  float window_radius;
+  bool window_gap;
+
   /* The opacity of the background image, 0 while the driver has none.  */
   float image_opacity;
 };
@@ -137,6 +143,9 @@ struct gfx_cursor_view
   modiff_count chars_modiff;
 };
 
+/* The most windows of a frame that get round corners or an outline.  */
+enum { GFX_WINDOWS_MAX = 64 };
+
 /* What the overlays of a frame depend on.  */
 struct gfx_scene
 {
@@ -156,6 +165,22 @@ struct gfx_scene
   int border_width;
   unsigned long border_color;
   struct gfx_rect border;
+
+  /* If the windows have round corners, a gap between them or all a border:
+     where they are, without the minibuffer window, and which of them is the
+     selected one, or -1.  Otherwise the count is 0.  */
+  struct gfx_rect windows[GFX_WINDOWS_MAX];
+  int window_count, window_marked;
+
+  /* The radius of their corners, and the color outside of them, which can
+     have an opacity.  */
+  float window_radius;
+  unsigned long gap_color;
+
+  /* Whether the windows other than the selected one have a border, too, and
+     its color.  */
+  bool outline;
+  unsigned long outline_color;
 
   /* The overlay of opacity DIM covers DIMMED but for LIT, the selected
      window.  Both are empty while the frame has nothing to dim.  */
@@ -419,6 +444,10 @@ enum gfx_quad_kind
 				   frame, and 2 the center of the arc.  What
 				   is outside of the arc is up to the
 				   driver.  */
+  GFX_QUAD_WINDOW_CORNER,	/* likewise of a window, in one color and as
+				   wide as the border of the scene, or
+				   without a border if A is 0.  Outside of
+				   the arc is the gap color.  */
 };
 
 struct gfx_quad

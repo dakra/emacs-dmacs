@@ -323,9 +323,9 @@ A command also does if its symbol has a non-@code{nil}
 @cindex selected window, marking
 @cindex focus
 
-  The border, the dimming and the flash show which window is selected.  They
-appear only in the frame that has the input focus.  While you use the
-minibuffer, they stay with the window that you came from.
+  The border of the selected window, the dimming and the flash show which
+window is selected.  They appear only in the frame that has the input focus.
+While you use the minibuffer, they stay with the window that you came from.
 
 @table @asis
 @item Border
@@ -335,6 +335,40 @@ A border surrounds the selected window.  @code{gpu-window-border-width} is
 its width in pixels, by default 2, or @code{nil} for no border.
 @code{gpu-window-border-color} is its color: the name of a color, or a face
 whose foreground is used, by default @code{window-divider}.
+
+@vindex gpu-inactive-window-border-color
+If @code{gpu-inactive-window-border-color} is such a color, the other windows
+have a border, too.  It is as wide, and in a frame without the input focus,
+all windows have it.  The default is @code{nil}, no border.
+
+@item Corners and gaps
+@vindex gpu-window-corner-radius
+@vindex gpu-window-gap
+@cindex windows, round corners
+@cindex gap between windows
+Windows can have round corners, and a gap between them:
+
+@lisp
+(with-eval-after-load 'gpu
+  (setopt gpu-window-corner-radius 10
+          gpu-window-gap 6
+          gpu-inactive-window-border-color "gray25"))
+@end lisp
+
+@noindent
+Both options are numbers of pixels, or @code{nil}, the default.  The gap is
+between the windows and around all of them, and the room for their borders
+comes on top of it, also where a window has no border.  The frame keeps its
+size, so the windows get smaller.  The gap replaces the window dividers and the
+internal border of the frame (@pxref{Window Dividers,,, emacs, The GNU Emacs
+Manual}).  You can drag it between two windows with the mouse, like a divider.
+The gap and what is outside of the corners have the background color of the
+face @code{internal-border}, by default that of the frame.
+
+Without a gap, the border is drawn over the edge of the window.  The corners
+can cover a part of a character at the very edge, as in a window without
+fringes, and a scroll bar covers the corners on its side.  The minibuffer
+window and the windows of child frames have neither round corners nor gaps.
 
 @item Dimming
 @vindex gpu-inactive-window-dim

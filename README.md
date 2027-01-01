@@ -92,6 +92,9 @@ place to place, and `M-x gpu-set-cursor-shader` runs the cursor shaders that
 people write for the terminal [Ghostty](https://ghostty.org).  The manual
 [shows all of them in motion](https://dakra.github.io/emacs-dmacs/gpu/Cursor-Styles.html).
 
+Windows can have round corners and a gap between them, with
+`gpu-window-corner-radius` and `gpu-window-gap`.
+
 Backgrounds can be translucent behind opaque text, on macOS also blurred, and
 video files play in a buffer.  Effects and videos run on while Lisp is busy:
 

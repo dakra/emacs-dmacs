@@ -47,6 +47,12 @@ branch `dmacs`.
   radius of `gpu-child-frame-corner-radius` pixels, and their border follows
   them.  What is below shows through the corners.  The frame parameter
   `corner-radius` sets the radius of a single child frame.
+- **Give windows round corners and a gap**: `gpu-window-corner-radius` is the
+  radius of the corners of windows, which the border follows, and
+  `gpu-window-gap` the space between the windows and around them, in place
+  of the window dividers and the internal border.  With
+  `gpu-inactive-window-border-color`, the windows other than the selected
+  one have a border, too.  All three are off by default.
 - **Draw the divider above the minibuffer when it shrinks**: the bottom
   divider of the windows above the minibuffer no longer stays in the color
   of the background after the minibuffer got smaller.

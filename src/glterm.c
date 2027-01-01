@@ -372,6 +372,10 @@ struct gl_frame
      color of that border.  Likewise.  */
   float corner[4], ring[4];
 
+  /* Likewise: the premultiplied color outside of the corners of windows,
+     and the width of the border of windows.  */
+  float gap[4], window_border;
+
 #ifdef HAVE_PGTK
   struct wl_callback *callback;
   struct gl_sample *samples;
@@ -1744,7 +1748,7 @@ enum
   {
     /* The picture of gfx_video_take.  The members r, g, b, a are its left
        and top edge, width and height.  */
-    GL_QUAD_VIDEO = GFX_QUAD_CORNER + 1,
+    GL_QUAD_VIDEO = GFX_QUAD_WINDOW_CORNER + 1,
     /* The render target of a child frame.  */
     GL_QUAD_FRAME,
     /* A picture of a canvas, like that of a video.  */
@@ -1764,6 +1768,14 @@ static int gl_overlay_count;
    below everything else.  */
 static GLuint gl_background_image;
 static int gl_image_width, gl_image_height;
+
+/* The color of QUAD as 0xRRGGBB.  */
+static GLfloat
+gl_pack_rgb (const struct gfx_quad *quad)
+{
+  return (lrintf (quad->r * 255) << 16
+	  | lrintf (quad->g * 255) << 8 | lrintf (quad->b * 255));
+}
 
 /* The callback of gfx_comp_draw for the frame DATA.  */
 static void
@@ -1794,11 +1806,27 @@ gl_add_overlay (void *data, const struct gfx_quad *quad)
 	}
       else
 	{
-	  v.color[0] = (lrintf (quad->r * 255) << 16
-			| lrintf (quad->g * 255) << 8 | lrintf (quad->b * 255));
+	  v.color[0] = gl_pack_rgb (quad);
 	  v.color[1] = g->comp.scene.background & 0xFFFFFF;
 	  v.color[2] = floorf (quad->a * g->scale);
 	}
+      for (int i = 0; i < 6; i++)
+	{
+	  v.x = quad->x[corners[i]] * g->scale;
+	  v.y = quad->y[corners[i]] * g->scale;
+	  gl_overlays[gl_overlay_count++] = v;
+	}
+      return;
+    }
+  if (quad->kind == GFX_QUAD_WINDOW_CORNER)
+    {
+      /* The center and the radius of the arc, and the color of the border,
+	 or -1.  */
+      struct gl_overlay_vertex v = { .kind = quad->kind };
+      v.color[0] = quad->x[2] * g->scale;
+      v.color[1] = quad->y[2] * g->scale;
+      v.color[2] = fabsf (quad->x[2] - quad->x[0]) * g->scale;
+      v.color[3] = quad->a > 0 ? gl_pack_rgb (quad) : -1;
       for (int i = 0; i < 6; i++)
 	{
 	  v.x = quad->x[corners[i]] * g->scale;
@@ -1889,7 +1917,8 @@ void main ()\n\
 }\n";
 
 /* The top left corner of the textures and of the frame is at ORIGIN in the
-   window.  For CORNER and RING see struct gl_frame.  */
+   window.  For CORNER, RING, GAP and WINDOW_BORDER see struct
+   gl_frame.  */
 static const char gl_overlay_fragment_shader[] = "#version 300 es\n\
 #extension GL_EXT_blend_func_extended : enable\n\
 flat in highp vec4 quad_color;\n\
@@ -1902,6 +1931,8 @@ uniform mediump sampler2D video;\n\
 uniform mediump sampler2D cell;\n\
 uniform highp vec4 corner;\n\
 uniform mediump vec4 ring;\n\
+uniform mediump vec4 gap;\n\
+uniform highp float window_border;\n\
 " GL_FRAGMENT_OUTPUTS "\
 mediump vec3 rgb (highp float color)\n\
 {\n\
@@ -1922,6 +1953,7 @@ void main ()\n\
 	  border = clamp (length (arc) - corner.w + 0.5, 0.0, 1.0);\n\
 	}\n\
     }\n\
+  mediump float amount = quad_color.a;\n\
   if (quad_kind == 0u)\n\
     result = quad_color;\n\
   else if (quad_kind == 1u)\n\
@@ -1940,20 +1972,31 @@ void main ()\n\
   else if (quad_kind == 5u)\n\
     result = ring;\n\
   else if (quad_kind == 6u)\n\
+    {\n\
+      highp float inner = (quad_color.z\n\
+			   - (quad_color.w < 0.0 ? 0.0 : window_border));\n\
+      mediump vec2 beyond\n\
+	= clamp (distance (vec2 (texel) + 0.5, quad_color.xy)\n\
+		 - vec2 (inner, quad_color.z) + 0.5, 0.0, 1.0);\n\
+      result = (vec4 (rgb (quad_color.w), 1.0) * (beyond.x - beyond.y)\n\
+		+ gap * beyond.y);\n\
+      amount = beyond.x;\n\
+    }\n\
+  else if (quad_kind == 7u)\n\
     result = vec4 (texture (video, (vec2 (texel) + 0.5 - quad_color.xy)\n\
 				   * quad_color.zw).rgb, 1.0);\n\
-  else if (quad_kind == 8u)\n\
+  else if (quad_kind == 9u)\n\
     result = texture (video, (vec2 (texel) + 0.5 - quad_color.xy)\n\
 			     * quad_color.zw);\n\
   else\n\
     result = quad_color.a * mix (texelFetch (target, texel, 0), ring,\n\
 				 border);\n\
-  cover = quad_kind >= 6u ? result.aaaa\n\
-    : quad_kind == 3u || quad_kind == 4u ? vec4 (1.0) : quad_color.aaaa;\n\
+  cover = quad_kind >= 7u ? result.aaaa\n\
+    : quad_kind == 3u || quad_kind == 4u ? vec4 (1.0) : vec4 (amount);\n\
 "
 #ifdef HAVE_PGTK
 "  /* Nothing is drawn over the border.  */\n\
-  if (quad_kind != 2u && quad_kind != 7u)\n\
+  if (quad_kind != 2u && quad_kind != 8u)\n\
     inside *= 1.0 - border;\n\
 "
 #else
@@ -1968,6 +2011,7 @@ void main ()\n\
 /* Only the compositor thread uses this program.  */
 static GLuint gl_overlay_program;
 static GLint gl_window_size, gl_origin, gl_corner, gl_ring;
+static GLint gl_gap, gl_window_border;
 static GLuint gl_overlay_vertex_array;
 
 /* The triangle covers the window.  */
@@ -1993,6 +2037,9 @@ gl_prepare_overlays (void)
   gl_origin = glGetUniformLocation (gl_overlay_program, "origin");
   gl_corner = glGetUniformLocation (gl_overlay_program, "corner");
   gl_ring = glGetUniformLocation (gl_overlay_program, "ring");
+  gl_gap = glGetUniformLocation (gl_overlay_program, "gap");
+  gl_window_border = glGetUniformLocation (gl_overlay_program,
+					   "window_border");
   glUniform1i (glGetUniformLocation (gl_overlay_program, "snapshot"), 0);
   glUniform1i (glGetUniformLocation (gl_overlay_program, "target"), 1);
   glUniform1i (glGetUniformLocation (gl_overlay_program, "video"), 2);
@@ -2169,6 +2216,8 @@ gl_draw_overlays (struct gl_frame *g, int width, int height)
       glUniform2i (gl_origin, l->place.x, l->place.y);
       glUniform4fv (gl_corner, 1, l->corner);
       glUniform4fv (gl_ring, 1, l->ring);
+      glUniform4fv (gl_gap, 1, l->gap);
+      glUniform1f (gl_window_border, l->window_border);
       /* Binding the textures is what makes the drawing of the other
 	 context visible in this one.  */
       glActiveTexture (GL_TEXTURE0);
@@ -2287,7 +2336,8 @@ gl_video_destroy_fence (struct gfx_picture *p)
   p->fence = NULL;
 }
 
-/* Set the members CORNER and RING of G.  The lock is held.  */
+/* Set the members CORNER, RING, GAP and WINDOW_BORDER of G.  The lock is
+   held.  */
 static void
 gl_prepare_corners (struct gl_frame *g)
 {
@@ -2303,6 +2353,10 @@ gl_prepare_corners (struct gl_frame *g)
   gl_unpack_color (s->corner_color, color);
   for (int i = 0; i < 4; i++)
     g->ring[i] = color[i] / 255.0f;
+  gl_unpack_color (s->gap_color, color);
+  for (int i = 0; i < 4; i++)
+    g->gap[i] = color[i] / 255.0f;
+  g->window_border = s->border_width * g->scale;
 }
 
 /* Advance the effects of G and of the child frames that it shows, and show
