@@ -531,6 +531,23 @@
                   (should (equal (buffer-string) "ä one| two three")))))
           (kill-buffer indirect))))))
 
+(ert-deftest threads-interrupt-after-error ()
+  "An error by another thread does not leave SIGINT blocked.
+Programs that Emacs starts would ignore that signal then."
+  (skip-unless (and (featurep 'threads) (executable-find "sh")
+                    (not (eq system-type 'windows-nt))))
+  (should-error
+   (with-temp-buffer
+     (let ((buffer (current-buffer)))
+       (make-thread (lambda ()
+                      (sleep-for 0.1)
+                      (kill-buffer buffer)))
+       (sleep-for 5)))
+   :type 'thread-buffer-killed)
+  (with-temp-buffer
+    (call-process "sh" nil t nil "-c" "kill -INT $$; echo alive")
+    (should (equal (buffer-string) ""))))
+
 (ert-deftest threads-match-data-filter ()
   "A filter that waits in one thread leaves the match data of others alone."
   (skip-unless (featurep 'threads))
