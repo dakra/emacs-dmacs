@@ -5847,7 +5847,11 @@ wait_reading_process_output (intmax_t time_limit, int nsecs, int read_kbd,
 	 condition here; if a SIGIO arrives between now and the select
 	 and indicates that a frame is trashed, the select may block
 	 displaying a trashed screen.  */
-      if (frame_garbaged && do_display)
+      bool want_redisplay = frame_garbaged;
+#ifdef HAVE_NS
+      want_redisplay |= ns_redisplay_requested;
+#endif
+      if (want_redisplay && do_display)
 	{
 	  clear_waiting_for_input ();
 	  redisplay_preserve_echo_area (11);
