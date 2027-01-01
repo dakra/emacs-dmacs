@@ -17860,6 +17860,11 @@ redisplay_internal (void)
       || !NILP (Vinhibit_redisplay))
     return;
 
+#ifdef HAVE_NS
+  if (ns_redisplay_in_main_thread ())
+    return;
+#endif
+
   /* Don't examine these until after testing Vinhibit_redisplay.
      When Emacs is shutting down, perhaps because its connection to
      X has dropped, we should not look at them at all.  */

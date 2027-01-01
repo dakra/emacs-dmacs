@@ -5178,6 +5178,30 @@ ns_check_main_thread (void)
     error ("Only the main thread can make or change a window");
 }
 
+/* True if another thread wants the main thread to redisplay.  */
+bool ns_redisplay_requested;
+
+/* If called in a thread other than the main one, make the main thread
+   redisplay when it next waits for input, and return true.  AppKit raises
+   an exception when another thread changes a menu, for example.  */
+
+bool
+ns_redisplay_in_main_thread (void)
+{
+  if (!x_display_list)
+    return false;
+  if ([NSThread isMainThread])
+    {
+      ns_redisplay_requested = false;
+      return false;
+    }
+
+  /* wait_reading_process_output checks this.  */
+  ns_redisplay_requested = true;
+  ns_send_appdefined (-1);
+  return true;
+}
+
 static int
 ns_read_socket_1 (struct terminal *terminal, struct input_event *hold_quit,
 		  BOOL no_release)
