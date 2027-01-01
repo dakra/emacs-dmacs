@@ -103,10 +103,10 @@ unbind_for_thread_switch (struct thread_state *thr)
 }
 
 
-/* You must call this after acquiring the global lock.
-   acquire_global_lock does it for you.  */
+/* Make SELF, which has just acquired the global lock, the current
+   thread.  */
 static void
-post_acquire_global_lock (struct thread_state *self)
+switch_to_thread (struct thread_state *self)
 {
   struct thread_state *prev_thread = current_thread;
 
@@ -143,7 +143,13 @@ post_acquire_global_lock (struct thread_state *self)
      threads.  */
   android_check_query ();
 #endif /* defined HAVE_ANDROID && !defined ANDROID_STUBIFY */
+}
 
+/* Signal the error that another thread caused in the current one, if
+   any.  */
+void
+signal_thread_error (void)
+{
    /* We could have been signaled while waiting to grab the global lock
       for the first time since this thread was created, in which case
       we didn't yet have the opportunity to set up the handlers.  Delay
@@ -156,8 +162,21 @@ post_acquire_global_lock (struct thread_state *self)
 
       current_thread->error_symbol = Qnil;
       current_thread->error_data = Qnil;
+      /* The thread does not wait any more, and signaling an error while
+	 it waits for input aborts.  */
+      if (waiting_for_input)
+	clear_waiting_for_input ();
       Fsignal (sym, data);
     }
+}
+
+/* You must call this after acquiring the global lock.
+   acquire_global_lock does it for you.  */
+static void
+post_acquire_global_lock (struct thread_state *self)
+{
+  switch_to_thread (self);
+  signal_thread_error ();
 }
 
 void
@@ -165,6 +184,16 @@ acquire_global_lock (struct thread_state *self)
 {
   sys_mutex_lock (&global_lock);
   post_acquire_global_lock (self);
+}
+
+/* Acquire the global lock for SELF, which released it to wait.  The
+   caller must call signal_thread_error when it can exit nonlocally.  */
+static void
+reacquire_global_lock (struct thread_state *self)
+{
+  sys_mutex_lock (&global_lock);
+  switch_to_thread (self);
+  self->not_holding_lock = 0;
 }
 
 /* This is called from keyboard.c when it detects that SIGINT was
@@ -642,11 +671,9 @@ really_call_select (void *arg)
      which case we are already holding the lock and shouldn't try
      taking it again, or else we will hang forever.  */
   if (self->not_holding_lock)
-    {
-      acquire_global_lock (self);
-      self->not_holding_lock = 0;
-    }
+    reacquire_global_lock (self);
   restore_signal_mask (&oldset);
+  signal_thread_error ();
 }
 
 int
@@ -1238,7 +1265,10 @@ thread_all_before_buffer_killed (Lisp_Object current)
 	  if (other == NULL)
 	    other = XBUFFER (Fother_buffer (current, Qnil, Qnil));
 
-	  if (!EQ (iter->buffer_disposition, Qsilently))
+	  /* The main thread does not need the buffer while it waits for
+	     the next key, and signaling an error there aborts Emacs.  */
+	  if (!EQ (iter->buffer_disposition, Qsilently)
+	      && !iter->m_waiting_for_input)
 	    thread_set_error (iter, Qthread_buffer_killed, Qnil);
 
 	  iter->m_current_buffer = other;

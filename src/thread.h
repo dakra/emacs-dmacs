@@ -334,6 +334,7 @@ extern void finalize_one_condvar (struct Lisp_CondVar *);
 extern void maybe_reacquire_global_lock (void);
 extern void acquire_global_lock (struct thread_state *);
 extern void release_global_lock (void);
+extern void signal_thread_error (void);
 
 extern void init_threads (void);
 extern void syms_of_threads (void);
