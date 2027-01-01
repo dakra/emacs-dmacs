@@ -2349,20 +2349,20 @@ set_buffer_internal_1 (register struct buffer *b)
   if (current_buffer == b)
     return;
 
-  set_buffer_internal_2 (b);
+  set_buffer_internal_2 (b, current_buffer);
 }
 
 /* Like set_buffer_internal_1, but doesn't check whether B is already
-   the current buffer.  Called upon switch of the current thread, see
-   post_acquire_global_lock.  */
-void set_buffer_internal_2 (register struct buffer *b)
+   the current buffer.  OLD_BUF is the buffer that was current before, or
+   NULL.  Upon a switch of the current thread, that is the buffer of the
+   previous thread, see post_acquire_global_lock.  */
+void
+set_buffer_internal_2 (struct buffer *b, struct buffer *old_buf)
 {
-  register struct buffer *old_buf;
   register Lisp_Object tail;
 
   BUFFER_CHECK_INDIRECTION (b);
 
-  old_buf = current_buffer;
   current_buffer = b;
   last_known_column_point = -1;   /* Invalidate indentation cache.  */
 

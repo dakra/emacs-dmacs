@@ -67,6 +67,10 @@ struct thread_state *all_threads = &main_thread.s;
 
 static sys_mutex_t global_lock;
 
+/* The current buffer of the last thread that exited.  This is valid only
+   until another thread acquires the global lock.  */
+static struct buffer *exited_thread_buffer;
+
 extern volatile int interrupt_input_blocked;
 
 
@@ -129,7 +133,9 @@ post_acquire_global_lock (struct thread_state *self)
        /* Set the new thread's current buffer.  This needs to be done
 	  even if it is the same buffer as that of the previous thread,
 	  because of thread-local bindings.  */
-      set_buffer_internal_2 (current_buffer);
+      set_buffer_internal_2 (current_buffer,
+			     (prev_thread ? prev_thread->m_current_buffer
+			      : exited_thread_buffer));
     }
 
 #if defined HAVE_ANDROID && !defined ANDROID_STUBIFY
@@ -848,6 +854,7 @@ run_thread (void *state)
 
   xfree (self->thread_name);
 
+  exited_thread_buffer = current_buffer;
   current_thread = NULL;
   sys_cond_broadcast (&self->thread_condvar);
 
