@@ -1913,7 +1913,7 @@ void
 probably_quit (void)
 {
   specpdl_ref gc_count = inhibit_garbage_collection ();
-  if (!NILP (Vquit_flag) && NILP (Vinhibit_quit))
+  if (QUITP)
     process_quit_flag ();
   else if (pending_signals)
     process_pending_signals ();
