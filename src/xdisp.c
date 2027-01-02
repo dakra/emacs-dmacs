@@ -511,7 +511,8 @@ along with GNU Emacs.  If not, see <https://www.gnu.org/licenses/>.  */
 static Lisp_Object list_of_error;
 
 /* Forward declarations.  */
-static void restore_selected_window (Lisp_Object);
+static void record_selected_window (void);
+static void restore_selected_frame_temporary_p (int);
 static void restore_frame_selected_window (Lisp_Object);
 
 #ifdef HAVE_WINDOW_SYSTEM
@@ -13077,8 +13078,7 @@ message3_frame_nolog (Lisp_Object m, struct frame *f)
 	  /* We temporarily switch frame, show the message, and then
 	     when we unwind the message will normally still be visible
 	     in the other frame, at least for a few seconds.  */
-	  record_unwind_protect
-	    (restore_selected_window, selected_window);
+	  record_selected_window ();
 	  record_unwind_protect
 	    (restore_frame_selected_window, f->selected_window);
 	  XSETFRAME (frame, f);
@@ -14608,6 +14608,19 @@ gui_consider_frame_title (Lisp_Object frame)
 	 Bug#34317.  */
       specbind (Qinhibit_redisplay, Qt);
 
+      /* If another frame has got the focus and Emacs has not read the
+	 event yet, the focus redirection of that frame must stay.  */
+      struct frame *sf = SELECTED_FRAME ();
+      Lisp_Object gfocus
+	= (FRAME_WINDOW_P (sf) && FRAME_TERMINAL (sf)->get_focus_frame
+	   ? FRAME_TERMINAL (sf)->get_focus_frame (sf) : Qnil);
+      if (FRAMEP (gfocus) && root_frame (XFRAME (gfocus)) != root_frame (sf))
+	{
+	  record_unwind_protect_int (restore_selected_frame_temporary_p,
+				     selected_frame_temporary_p);
+	  selected_frame_temporary_p = true;
+	}
+
       /* Switch to the buffer of selected window of the frame.  Set up
 	 mode_line_target so that display_mode_element will output
 	 into mode_line_noprop_buf; then display the title.  Save the
@@ -14991,6 +15004,23 @@ restore_selected_window (Lisp_Object window)
     }
 }
 
+static void
+restore_selected_frame_temporary_p (int temporary_p)
+{
+  selected_frame_temporary_p = temporary_p;
+}
+
+/* Make unbind_to restore the selected window and the selected frame,
+   which the caller is about to set directly.  */
+static void
+record_selected_window (void)
+{
+  record_unwind_protect_int (restore_selected_frame_temporary_p,
+			     selected_frame_temporary_p);
+  record_unwind_protect (restore_selected_window, selected_window);
+  selected_frame_temporary_p = true;
+}
+
 /* Restore WINDOW, if live, as its frame's selected window.  */
 static void
 restore_frame_selected_window (Lisp_Object window)
@@ -15079,7 +15109,7 @@ update_tab_bar (struct frame *f, bool save_match_data)
 		       XFRAME (selected_frame)->selected_window));
 
 	  Lisp_Object frame;
-	  record_unwind_protect (restore_selected_window, selected_window);
+	  record_selected_window ();
 	  XSETFRAME (frame, f);
 	  selected_frame = frame;
 	  selected_window = FRAME_SELECTED_WINDOW (f);
@@ -16158,7 +16188,7 @@ update_tool_bar (struct frame *f, bool save_match_data)
 		       /* Since we only explicitly preserve selected_frame,
 			  check that selected_window would be redundant.  */
 		       XFRAME (selected_frame)->selected_window));
-	  record_unwind_protect (restore_selected_window, selected_window);
+	  record_selected_window ();
 	  XSETFRAME (frame, f);
 	  selected_frame = frame;
 	  selected_window = FRAME_SELECTED_WINDOW (f);
@@ -28981,7 +29011,7 @@ display_mode_lines (struct window *w)
   specpdl_ref count = SPECPDL_INDEX ();
   int n = 0;
 
-  record_unwind_protect (restore_selected_window, selected_window);
+  record_selected_window ();
   record_unwind_protect
     (restore_frame_selected_window, XFRAME (new_frame)->selected_window);
 

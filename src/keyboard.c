@@ -737,6 +737,7 @@ recursive_edit_1 (void)
      edit will be unwound.  The outcome should therefore be safe.  */
   specbind (Qinhibit_redisplay, Qnil);
   redisplaying_p = 0;
+  selected_frame_temporary_p = false;
 
   /* This variable stores buffers that have changed so that an undo
      boundary can be added. specbind this so that changes in the

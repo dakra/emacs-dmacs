@@ -60,6 +60,10 @@ Lisp_Object selected_frame;
 /* The selected frame the last time window change functions were run.  */
 Lisp_Object old_selected_frame;
 
+/* True while display code changes `selected_frame' for a moment in a way
+   that the focus redirection must not follow.  */
+bool selected_frame_temporary_p;
+
 /* A frame which is not just a mini-buffer, or NULL if there are no such
    frames.  This is usually the most recent such frame that was selected.  */
 
@@ -1964,9 +1968,12 @@ do_switch_frame (Lisp_Object frame, int track, int for_deletion, Lisp_Object nor
      between all the frames using that minibuffer frame, and the focus
      redirection will follow us around.  This code is necessary when
      we have a minibufferless frame using the MB in another (normal)
-     frame (bug#64152) (ACM, 2023-06-20).  */
+     frame (bug#64152) (ACM, 2023-06-20).
+
+     See `selected_frame_temporary_p' for the exception.  */
 #ifdef HAVE_WINDOW_SYSTEM
-  if (track && FRAME_WINDOW_P (f) && FRAME_TERMINAL (f)->get_focus_frame)
+  if (track && !selected_frame_temporary_p
+      && FRAME_WINDOW_P (f) && FRAME_TERMINAL (f)->get_focus_frame)
     {
       Lisp_Object gfocus; /* The frame which still has focus on the
 			     current terminal, according to the GUI

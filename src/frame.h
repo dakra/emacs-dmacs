@@ -1462,6 +1462,7 @@ SET_FRAME_ICONIFIED (struct frame *f, int i)
 
 extern Lisp_Object selected_frame;
 extern Lisp_Object old_selected_frame;
+extern bool selected_frame_temporary_p;
 
 extern int frame_default_tab_bar_height;
 
