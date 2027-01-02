@@ -17048,6 +17048,20 @@ note_tool_bar_highlight (struct frame *f, int x, int y)
 			 Horizontal scrolling
  ************************************************************************/
 
+/* Value is true if an iterator can start at POS in the accessible
+   portion of buffer B.  See init_from_display_pos.  */
+
+static bool
+accessible_display_pos_p (struct display_pos *pos, struct buffer *b)
+{
+  ptrdiff_t begv = BUF_BEGV (b), zv = BUF_ZV (b);
+
+  return (begv <= CHARPOS (pos->pos) && CHARPOS (pos->pos) <= zv
+	  && (pos->overlay_string_index < 0
+	      || (begv <= pos->overlay_strings_charpos
+		  && pos->overlay_strings_charpos <= zv)));
+}
+
 /* For all leaf windows in the window tree rooted at WINDOW, set their
    hscroll value so that PT is (i) visible in the window, and (ii) so
    that it is not within a certain margin at the window's left and
@@ -17189,9 +17203,11 @@ hscroll_window_tree (Lisp_Object window)
 		 the one from which the configuration was saved, we
 		 get glyph rows whose start and end have zero buffer
 		 positions, which we cannot handle below.  Just skip
-		 such windows.  */
-	      && (CHARPOS (cursor_row->start.pos)
-		  >= BUF_BEG (XBUFFER (w->contents)))
+		 such windows.  Rows outside of the accessible portion
+		 are left in a window that was not redisplayed after
+		 its buffer was narrowed.  */
+	      && accessible_display_pos_p (&cursor_row->start,
+					   XBUFFER (w->contents))
 	      /* For left-to-right rows, hscroll when cursor is either
 		 (i) inside the right hscroll margin, or (ii) if it is
 		 inside the left margin and the window is already
