@@ -12889,6 +12889,19 @@ svg_load_image (struct frame *f, struct image *img, char *contents,
   /* We are now done with the unmodified data.  */
   g_object_unref (rsvg_handle);
 
+  bool transparent_p = false;
+#if defined USE_CAIRO || defined HAVE_NS
+  /* Keep the transparency of the image, unless something needs opaque
+     pixels: the specified background, or a mask or conversion computed
+     from the pixels.  */
+  bool mask_p;
+  image_spec_value (img->spec, QCmask, &mask_p);
+  transparent_p = (!mask_p
+		   && NILP (image_spec_value (img->spec, QCheuristic_mask, NULL))
+		   && NILP (image_spec_value (img->spec, QCbackground, NULL))
+		   && NILP (image_spec_value (img->spec, QCconversion, NULL)));
+#endif
+
   /* Wrap the SVG data in another SVG.  This allows us to set the
      width and height, as well as modify the foreground and background
      colors.  */
@@ -12905,14 +12918,15 @@ svg_load_image (struct frame *f, struct image *img, char *contents,
        also draws a rectangle over the whole space, set to the
        background color, before including the original image.  This
        acts to set the background color, instead of leaving it
-       transparent.  */
+       transparent, unless TRANSPARENT_P.  */
     static char const wrapper[] =
       "<svg xmlns:xlink=\"http://www.w3.org/1999/xlink\" "
       "xmlns:xi=\"http://www.w3.org/2001/XInclude\" "
       "style=\"color: #%06X;\" "
       "width=\"%d\" height=\"%d\" preserveAspectRatio=\"none\" "
       "viewBox=\"0 0 %f %f\">"
-      "<rect width=\"100%%\" height=\"100%%\" fill=\"#%06X\"/>"
+      "<rect width=\"100%%\" height=\"100%%\" fill=\"#%06X\" "
+      "fill-opacity=\"%d\"/>"
       "<xi:include href=\"data:image/svg+xml;base64,%s\"></xi:include>"
       "</svg>";
 
@@ -12943,7 +12957,7 @@ svg_load_image (struct frame *f, struct image *img, char *contents,
     wrapped_contents
       = make_formatted_string (wrapper, color, width, height,
 			       viewbox_width, viewbox_height,
-			       fill, SSDATA (encoded_contents));
+			       fill, !transparent_p, SSDATA (encoded_contents));
   }
 
   /* Now we parse the wrapped version.  */
@@ -13031,12 +13045,24 @@ svg_load_image (struct frame *f, struct image *img, char *contents,
 	return false;
       }
 
+#ifdef USE_CAIRO
+    /* The mask holds the opacity of each pixel.  */
+    Emacs_Pix_Container mask_img = NULL;
+    if (transparent_p
+	&& !image_create_x_image_and_pixmap (f, img, width, height, 1,
+					     &mask_img, 1))
+      {
+	image_destroy_x_image (ximg);
+	image_clear_image_1 (f, img, CLEAR_IMAGE_PIXMAP);
+	g_object_unref (pixbuf);
+	return false;
+      }
+#endif
+
     init_color_table ();
 
-    /* This loop handles opacity values, since Emacs assumes
-       non-transparent images.  Each pixel must be "flattened" by
-       calculating the resulting color, given the transparency of the
-       pixel, and the image background color.  */
+    /* Without TRANSPARENT_P, all pixels are opaque, because the wrapper
+       has painted the background.  */
     for (int y = 0; y < height; ++y)
       {
 	for (int x = 0; x < width; ++x)
@@ -13045,10 +13071,21 @@ svg_load_image (struct frame *f, struct image *img, char *contents,
 	    int green   = *pixels++;
 	    int blue    = *pixels++;
 
-            /* Skip opacity.  */
-	    pixels++;
+	    MAYBE_UNUSED int alpha = *pixels++;
 
+#ifdef HAVE_NS
+	    /* The colors of an NS image are premultiplied.  */
+	    red = (red * alpha + 127) / 255;
+	    green = (green * alpha + 127) / 255;
+	    blue = (blue * alpha + 127) / 255;
+#endif
 	    PUT_PIXEL (ximg, x, y, lookup_rgb_color (f, red << 8, green << 8, blue << 8));
+#ifdef HAVE_NS
+	    ns_set_alpha (ximg, x, y, alpha);
+#elif defined USE_CAIRO
+	    if (mask_img)
+	      PUT_PIXEL (mask_img, x, y, alpha);
+#endif
 	  }
 
 	pixels += rowstride - 4 * width;
@@ -13071,6 +13108,15 @@ svg_load_image (struct frame *f, struct image *img, char *contents,
 
     /* Put ximg into the image.  */
     image_put_x_image (f, img, ximg, 0);
+
+#ifdef USE_CAIRO
+    if (mask_img)
+      {
+	image_background_transparent (img, f,
+				      PIX_CONTAINER_TO_CONTEXT (mask_img));
+	image_put_x_image (f, img, mask_img, 1);
+      }
+#endif
   }
 
   eassume (err == NULL);
