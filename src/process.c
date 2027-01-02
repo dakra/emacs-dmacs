@@ -5686,7 +5686,7 @@ wait_reading_process_output (intmax_t time_limit, int nsecs, int read_kbd,
       if (NILP (wait_for_cell)
 	  && just_wait_proc >= 0)
 	{
-	  do
+	  for (int tries = 0; ; tries++)
 	    {
 	      unsigned old_timers_run = timers_run;
 
@@ -5698,9 +5698,20 @@ wait_reading_process_output (intmax_t time_limit, int nsecs, int read_kbd,
 		redisplay_preserve_echo_area (9);
 	      else
 		break;
+
+	      if (detect_input_pending ()
+		  || requeued_command_events_pending_p ())
+		break;
+
+	      /* If redisplay takes longer than the interval of a timer,
+		 there is always a timer to run.  Look for output from
+		 processes and for the end of the timeout in between.  */
+	      if (tries > 0)
+		{
+		  timer_delay = make_timespec (0, 0);
+		  break;
+		}
 	    }
-	  while (!detect_input_pending ()
-		 && !requeued_command_events_pending_p ());
 
 	  /* If there is unread keyboard input, also return.  */
 	  if (read_kbd != 0
