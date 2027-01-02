@@ -149,7 +149,8 @@ typedef struct gfx_glyph MtlGlyphCacheEntry;
 - (void)fillRect:(NSRect)rect color:(unsigned long)color;
 - (void)drawGlyph:(MtlGlyphCacheEntry *)ge
                at:(CGPoint)origin
-            color:(unsigned long)fgcolor;
+            color:(unsigned long)fgcolor
+          opacity:(float)opacity;
 @end
 
 /* -----------------------------------------------------------------------

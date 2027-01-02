@@ -1919,6 +1919,11 @@ struct face
   int box_vertical_line_width;
   int box_horizontal_line_width;
 
+  /* The radii of the upper and the lower corners of the box in pixels, or
+     -1 if the face does not specify them.  Only the GPU backend draws
+     round corners.  */
+  short box_radius_top;
+  short box_radius_bottom;
 
   /* The amount of pixels above the descent line the underline should
      be displayed.  It does not take effect unless

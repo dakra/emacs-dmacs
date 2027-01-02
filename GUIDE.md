@@ -36,6 +36,7 @@ details; the links lead there.
 | A window fades from one buffer to the next | `gpu-buffer-transitions` to `nil` |
 | Popups fade in | `gpu-child-frame-fade-in` to `nil` |
 | Popups have round corners | `gpu-child-frame-corner-radius` to `nil` |
+| Buttons, labels and tabs have round corners | `gpu-box-corner-radius` to `nil` |
 | Box-drawing characters join without gaps | `gpu-builtin-box-drawing` to `nil` |
 | `C-M-s`, `C-M-%`, `M-x occur` and similar commands read `(a\|b)` instead of `\(a\\|b\)` | `search-pcre` to `nil` |
 | `M-%` reads both texts in one prompt and shows the result in the buffer | `query-replace-live` and `query-replace-show-preview` to `nil` |
@@ -52,6 +53,7 @@ All of it together, for your init file:
           gpu-buffer-transitions nil
           gpu-child-frame-fade-in nil
           gpu-child-frame-corner-radius nil
+          gpu-box-corner-radius nil
           gpu-builtin-box-drawing nil))
 (setopt search-pcre nil
         query-replace-live nil
@@ -456,6 +458,7 @@ The effects are on from the start.
   (gpu-background-image nil)            ; "~/pictures/earth.jpg"
   (gpu-background-image-opacity 0.3)    ; 1.0: the image as it is
   (gpu-builtin-box-drawing t)           ; nil: the characters of the font
+  (gpu-box-corner-radius 5)             ; pixels, nil: square labels, buttons
 
   ;; Videos
   (gpu-video-controls-inside nil)       ; t: over the video, not below it

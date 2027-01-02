@@ -3638,6 +3638,14 @@ FRAME 0 means change the face on all frames, and change the default
 		      && !EQ (v, Qflat_button))
 		    break;
 		}
+	      else if (EQ (k, QCradius))
+		{
+		  if (!NILP (v) && !RANGED_FIXNUMP (0, v, SHRT_MAX)
+		      && !(CONSP (v)
+			   && RANGED_FIXNUMP (0, XCAR (v), SHRT_MAX)
+			   && RANGED_FIXNUMP (0, XCDR (v), SHRT_MAX)))
+		    break;
+		}
 	      else
 		break;
 
@@ -6607,6 +6615,7 @@ realize_gui_face (struct face_cache *cache, Lisp_Object attrs[LFACE_VECTOR_SIZE]
 
   /* Set up box.  */
   box = attrs[LFACE_BOX_INDEX];
+  face->box_radius_top = face->box_radius_bottom = -1;
   if (STRINGP (box))
     {
       /* A simple box of line width 1 drawn in color given by
@@ -6640,8 +6649,8 @@ realize_gui_face (struct face_cache *cache, Lisp_Object attrs[LFACE_VECTOR_SIZE]
     {
       bool set_color = false;
 
-      /* `(:width WIDTH :color COLOR :shadow SHADOW)'.  SHADOW
-	 being one of `raised' or `sunken'.  */
+      /* `(:width WIDTH :color COLOR :shadow SHADOW :radius RADIUS)'.
+	 SHADOW being one of `raised' or `sunken'.  */
       face->box = FACE_SIMPLE_BOX;
       face->box_color = face->foreground;
       face->box_color_defaulted_p = true;
@@ -6692,6 +6701,17 @@ realize_gui_face (struct face_cache *cache, Lisp_Object attrs[LFACE_VECTOR_SIZE]
 		  /* Don't override colors set in this box. */
 		  if (!set_color)
 		    face->box_color = face->background;
+		}
+	    }
+	  else if (EQ (keyword, QCradius))
+	    {
+	      Lisp_Object top = CONSP (value) ? XCAR (value) : value;
+	      Lisp_Object bottom = CONSP (value) ? XCDR (value) : value;
+	      if (RANGED_FIXNUMP (0, top, SHRT_MAX)
+		  && RANGED_FIXNUMP (0, bottom, SHRT_MAX))
+		{
+		  face->box_radius_top = XFIXNUM (top);
+		  face->box_radius_bottom = XFIXNUM (bottom);
 		}
 	    }
 	}
@@ -7736,6 +7756,7 @@ syms_of_xfaces (void)
   /* Symbols used for Lisp face attribute values.  */
   DEFSYM (QCcolor, ":color");
   DEFSYM (QCline_width, ":line-width");
+  DEFSYM (QCradius, ":radius");
   DEFSYM (QCstyle, ":style");
   DEFSYM (QCposition, ":position");
   DEFSYM (Qline, "line");

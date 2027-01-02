@@ -230,17 +230,24 @@ gfx_border_color (struct frame *f, unsigned long color)
 	  ? gfx_bg (f, color, GFX_BG_GLYPHS) : color);
 }
 
+/* Whether COLOR is the background color of F's default face.  */
+static bool
+gfx_default_bg_p (struct frame *f, unsigned long color)
+{
+  struct face *def_face = FACE_FROM_ID_OR_NULL (f, DEFAULT_FACE_ID);
+  unsigned long def_bg = (def_face ? def_face->background
+                          : gfx_drv->frame_background (f));
+  return (color & 0xFFFFFF) == (def_bg & 0xFFFFFF);
+}
+
 /* Like gfx_bg, for a glyph string's face background BG: the default
    face's background counts as GFX_BG_DEFAULT, anything else as
    GFX_BG_GLYPHS.  */
 static unsigned long
 gfx_face_bg (struct frame *f, unsigned long bg)
 {
-  struct face *def_face = FACE_FROM_ID_OR_NULL (f, DEFAULT_FACE_ID);
-  unsigned long def_bg = (def_face ? def_face->background
-                          : gfx_drv->frame_background (f));
-  bool def = (bg & 0xFFFFFF) == (def_bg & 0xFFFFFF);
-  return gfx_bg (f, bg, def ? GFX_BG_DEFAULT : GFX_BG_GLYPHS);
+  return gfx_bg (f, bg, (gfx_default_bg_p (f, bg)
+                         ? GFX_BG_DEFAULT : GFX_BG_GLYPHS));
 }
 
 /* Open a render cycle and flush any queued scroll-bar gutter clears (they
@@ -318,10 +325,11 @@ gfx_relief_colors (struct glyph_string *s, unsigned long *light,
    is drawn in the dark relief colour (the "draw the outermost line using
    the black relief" hack in both native backends).  The diagonal corner
    taper (bezel/trapezoid) and the corner erase those backends add are
-   not expressible with fill_rect and stay as a sub-pixel residual.  */
+   not expressible with fill_rect and stay as a sub-pixel residual.
+   Without OUTER_P, there is no such outermost line.  */
 static void
 gfx_draw_relief (struct glyph_string *s, int x, int y, int w, int h,
-                 int hth, int vth, bool raised_p,
+                 int hth, int vth, bool raised_p, bool outer_p,
                  bool top_p, bool bot_p, bool left_p, bool right_p)
 {
   struct frame *f = s->f;
@@ -341,25 +349,35 @@ gfx_draw_relief (struct glyph_string *s, int x, int y, int w, int h,
     gfx_drv->fill_rect (f, x + w - vth, y, vth, h, br);
   /* Outermost top/left line in the dark relief colour when the edge is
      thicker than one pixel (no-op for the common 1px relief).  */
-  if (top_p && hth > 1)
+  if (outer_p && top_p && hth > 1)
     gfx_drv->fill_rect (f, x, y, w, 1, br);
-  if (left_p && vth > 1)
+  if (outer_p && left_p && vth > 1)
     gfx_drv->fill_rect (f, x, y, 1, h, br);
 }
 
-/* Draw the face box / relief around glyph string S (mode line, buttons,
-   etc.).  Ports ns_dumpglyphs_box_or_relief + ns_draw_box/ns_draw_relief
-   with simple rectangle edges (good enough for the typical 1px relief).  */
-static void
-gfx_draw_glyph_string_box (struct glyph_string *s)
+static unsigned long gfx_string_background (struct glyph_string *s);
+
+/* A part of a box: its first and last glyph, the columns from X0 up to X1,
+   and whether the edges of the box are there.  */
+struct gfx_box
 {
-  struct face *face = s->face;
-  if (!face || face->box == FACE_NO_BOX || s->for_overlaps) return;
+  struct glyph *first, *last;
+  int x0, x1;
+  bool left_p, right_p;
+};
 
-  int hth = abs (face->box_horizontal_line_width);
-  int vth = abs (face->box_vertical_line_width);
-  if (hth == 0 && vth == 0) return;
+/* The right edge of the area that S is in.  */
+static int
+gfx_last_x (struct glyph_string *s)
+{
+  return (s->row->full_width_p && !s->w->pseudo_window_p
+          ? WINDOW_RIGHT_EDGE_X (s->w) : window_box_right (s->w, s->area));
+}
 
+/* Return the part of the box of S that S draws.  */
+static struct gfx_box
+gfx_box (struct glyph_string *s)
+{
   /* The glyph that carries the right box flag, as in
      x_draw_glyph_string_box: the only glyph of an image or static
      composition string, the last glyph of an automatic composition,
@@ -380,9 +398,7 @@ gfx_draw_glyph_string_box (struct glyph_string *s)
     }
   else
     last_glyph = s->first_glyph + s->nchars - 1;
-  int last_x = (s->row->full_width_p && !s->w->pseudo_window_p)
-               ? WINDOW_RIGHT_EDGE_X (s->w)
-               : window_box_right (s->w, s->area);
+  int last_x = gfx_last_x (s);
   int right_x = (s->row->full_width_p && s->extends_to_end_of_line_p
                  ? last_x - 1
                  : min (last_x, s->x + s->background_width) - 1);
@@ -393,24 +409,266 @@ gfx_draw_glyph_string_box (struct glyph_string *s)
   bool right_p = (last_glyph->right_box_line_p
                   || (s->hl == DRAW_MOUSE_FACE
                       && (s->next == NULL || s->next->hl != s->hl)));
+  return (struct gfx_box) { s->first_glyph, last_glyph, s->x, right_x + 1,
+                            left_p, right_p };
+}
 
-  int x = s->x, y = s->y, w = right_x - s->x + 1, h = s->height;
+/* The basic face ID as the buffer that S is in remaps it, or NULL without
+   a buffer.  */
+static struct face *
+gfx_basic_face (struct glyph_string *s, int id)
+{
+  if (!BUFFERP (s->w->contents))
+    return NULL;
+  Lisp_Object old = Vface_remapping_alist;
+  Vface_remapping_alist = buffer_local_value (Qface_remapping_alist,
+                                              s->w->contents);
+  struct face *face = FACE_FROM_ID_OR_NULL (s->f,
+                                            lookup_basic_face (s->w, s->f,
+                                                               id));
+  Vface_remapping_alist = old;
+  return face;
+}
+
+/* The face of the mode, header or tab line that S is in, or NULL.  */
+static struct face *
+gfx_line_face (struct glyph_string *s)
+{
+  struct window *w = s->w;
+  if (!s->row->mode_line_p)
+    return NULL;
+  bool mode_line_p = (s->row == MATRIX_MODE_LINE_ROW (w->current_matrix)
+                      || s->row == MATRIX_MODE_LINE_ROW (w->desired_matrix));
+  return gfx_basic_face (s, (s->row->tab_line_p
+                             ? CURRENT_TAB_LINE_ACTIVE_FACE_ID (w)
+                             : mode_line_p
+                             ? CURRENT_MODE_LINE_ACTIVE_FACE_ID (w)
+                             : CURRENT_HEADER_LINE_ACTIVE_FACE_ID (w)));
+}
+
+/* The background color beside the part BOX of S's box, which ends in the
+   direction DIR, or else, except in a mode, header or tab line, the one on
+   its other side.  */
+static unsigned long
+gfx_color_beside_box (struct glyph_string *s, const struct gfx_box *box,
+                      int dir)
+{
+  struct glyph *start = s->row->glyphs[s->area];
+  struct glyph *end = start + s->row->used[s->area];
+  struct glyph *last = dir < 0 ? box->first : box->last;
+  struct face *face = FACE_FROM_ID_OR_NULL (s->f, last->face_id);
+  /* A mouse highlight can end where the text below it has no box edge.  */
+  if (face && !(dir < 0 ? last->left_box_line_p : last->right_box_line_p))
+    return gfx_face_bg (s->f, face->background);
+
+  for (int i = 0; i < (s->row->mode_line_p ? 1 : 2); i++, dir = -dir)
+    for (struct glyph *g = (dir < 0 ? box->first : box->last) + dir;
+         g >= start && g < end; g += dir)
+      {
+        face = FACE_FROM_ID_OR_NULL (s->f, g->face_id);
+        if (face && face->box == FACE_NO_BOX)
+          return gfx_face_bg (s->f, face->background);
+      }
+
+  /* Around a label or a mouse highlight is the line that it is in, and
+     around a whole line with a box, or its round end, the buffer.  */
+  face = gfx_line_face (s);
+  if (!face || (face->box != FACE_NO_BOX
+                && (s->hl != DRAW_MOUSE_FACE || face->box_radius_top > 0)))
+    face = gfx_basic_face (s, DEFAULT_FACE_ID);
+  return (face ? gfx_face_bg (s->f, face->background)
+          : gfx_background_color (s->f));
+}
+
+/* Set *TOP and *BOTTOM to the radii of the corners of FACE's box.  Return
+   false if it has no box with round corners.  */
+static bool
+gfx_box_radii (struct face *face, int *top, int *bottom)
+{
+  if (!face || face->box == FACE_NO_BOX)
+    return false;
+  int radius = (RANGED_FIXNUMP (0, Vgpu_box_corner_radius, SHRT_MAX)
+                ? XFIXNUM (Vgpu_box_corner_radius) : 0);
+  *top = face->box_radius_top < 0 ? radius : face->box_radius_top;
+  *bottom = face->box_radius_bottom < 0 ? radius : face->box_radius_bottom;
+  return *top > 0 || *bottom > 0;
+}
+
+/* The same for the box of S.  The option gpu-box-corner-radius does not
+   apply in a mode, header or tab line that has a box as a whole, other than
+   to mouse highlights.  */
+static bool
+gfx_string_box_radii (struct glyph_string *s, int *top, int *bottom)
+{
+  if (!gfx_box_radii (s->face, top, bottom))
+    return false;
+  if (s->face->box_radius_top >= 0 || s->hl == DRAW_MOUSE_FACE)
+    return true;
+  struct face *line = gfx_line_face (s);
+  return !line || line->box == FACE_NO_BOX;
+}
+
+/* Return true if the corners of S's box erase what its neighbors have drawn
+   into S.  */
+static bool
+gfx_erases_overhang_p (struct glyph_string *s)
+{
+  int top, bottom;
+  return (s->first_glyph && s->first_glyph->type != IMAGE_GLYPH
+          && gfx_string_box_radii (s, &top, &bottom));
+}
+
+/* Return true if the text area of ROW in W can have an end of a box with
+   round corners.  Such a row must be drawn as a whole, because the corners show
+   the background of the glyphs beside the box.  */
+bool
+gfx_round_box_in_row_p (struct window *w, struct glyph_row *row)
+{
+  struct glyph *g = row->glyphs[TEXT_AREA], *end = g + row->used[TEXT_AREA];
+  int top, bottom;
+  for (; g < end; g++)
+    if ((g->left_box_line_p || g->right_box_line_p)
+        && gfx_box_radii (FACE_FROM_ID_OR_NULL (WINDOW_XFRAME (w), g->face_id),
+                          &top, &bottom))
+      return true;
+  return false;
+}
+
+/* Replace the corners of S's box by round ones.  PART is what S draws of
+   the box.  The lines at the top and the left have the color TL, the
+   others BR.  */
+static void
+gfx_round_box_corners (struct glyph_string *s, const struct gfx_box *part,
+                       unsigned long tl, unsigned long br)
+{
+  struct frame *f = s->f;
+  unsigned long bg = gfx_string_background (s);
+  int vth = min (eabs (s->face->box_vertical_line_width), 63);
+  int hth = min (eabs (s->face->box_horizontal_line_width), 63);
+  int top, bottom;
+  gfx_string_box_radii (s, &top, &bottom);
+  if (tl != br)
+    {
+      /* The place where the lines of a 3D box meet is in the corner.  */
+      int least = max (vth, hth);
+      top = top > 0 ? max (top, least) : 0;
+      bottom = bottom > 0 ? max (bottom, least) : 0;
+    }
+
+  /* S can be a part of a corner, for example one narrow character with the
+     cursor.  Look for the edges of the box in the neighborhood.  */
+  struct gfx_box box = *part;
+  struct glyph *start = s->row->glyphs[s->area];
+  struct glyph *end = start + s->row->used[s->area];
+  if (s->hl == DRAW_MOUSE_FACE)
+    {
+      struct glyph_string *head = s, *tail = s;
+      while (head->prev && head->prev->hl == s->hl)
+        head = head->prev;
+      while (tail->next && tail->next->hl == s->hl)
+        tail = tail->next;
+      start = head->first_glyph;
+      end = gfx_box (tail).last + 1;
+    }
+  int reach = 2 * min (max (top, bottom), s->height);
+  while (!box.left_p && box.first > start && part->x0 - box.x0 < reach)
+    {
+      box.x0 -= (--box.first)->pixel_width;
+      box.left_p = (box.first->left_box_line_p
+                    || (s->hl == DRAW_MOUSE_FACE && box.first == start));
+    }
+  while (!box.right_p && box.last + 1 < end && box.x1 - part->x1 < reach)
+    {
+      box.x1 += (++box.last)->pixel_width;
+      box.right_p = (box.last->right_box_line_p
+                     || (s->hl == DRAW_MOUSE_FACE && box.last + 1 == end));
+    }
+  box.x1 = min (box.x1, gfx_last_x (s));
+
+  int most = min ((box.x1 - box.x0) / 2, 127);
+  top = min (top, most);
+  bottom = min (bottom, most);
+  if (top + bottom > s->height)
+    {
+      top = top * s->height / (top + bottom);
+      bottom = s->height - top;
+    }
+
+  /* Keep the line on the other side.  */
+  top = min (top, s->height - max (bottom, hth));
+  bottom = min (bottom, s->height - max (top, hth));
+  gfx_drv->clip_to_columns (f, part->x0, part->x1 - part->x0);
+  for (int i = 0; i < 4; i++)
+    {
+      bool right = i & 1, lower = i & 2;
+      int r = lower ? bottom : top;
+      int x = right ? box.x1 - r : box.x0;
+      int y = lower ? s->y + s->height - r : s->y;
+      if (r <= 0 || !(right ? box.right_p : box.left_p)
+          || x >= part->x1 || x + r <= part->x0)
+        continue;
+      unsigned long outside = gfx_color_beside_box (s, &box, right ? 1 : -1);
+      /* The color of the horizontal and of the vertical line.  Different
+         ones, of a 3D box, meet in the middle of the corner.  */
+      unsigned long h = lower ? br : tl, v = right ? br : tl;
+      bool both_p = hth > 0 && vth > 0 && h != v;
+      unsigned long line = both_p ? br : hth > 0 ? h : vth > 0 ? v : bg;
+      gfx_drv->fill_rect (f, x, y, r, r, line);
+      if (both_p)
+        gfx_drv->draw_sprite (f, GFX_SPRITE_CORNER_HALF (r), x, y, r, r, tl);
+      if (outside != line || both_p)
+        gfx_drv->draw_sprite (f, GFX_SPRITE_CORNER (i, true, 0, 0, r),
+                              x, y, r, r, outside);
+      if (bg != line || both_p)
+        gfx_drv->draw_sprite (f, GFX_SPRITE_CORNER (i, false, vth, hth, r),
+                              x, y, r, r, bg);
+    }
+  gfx_drv->clip_to_glyph_string (s);
+}
+
+/* Draw the face box / relief around glyph string S (mode line, buttons,
+   etc.).  Ports ns_dumpglyphs_box_or_relief + ns_draw_box/ns_draw_relief
+   with simple rectangle edges (good enough for the typical 1px relief).  */
+static void
+gfx_draw_glyph_string_box (struct glyph_string *s)
+{
+  struct face *face = s->face;
+  if (!face || face->box == FACE_NO_BOX || s->for_overlaps) return;
+
+  struct gfx_box box = gfx_box (s);
+  int hth = abs (face->box_horizontal_line_width);
+  int vth = abs (face->box_vertical_line_width);
+  int x = box.x0, y = s->y, w = box.x1 - box.x0, h = s->height;
   if (w <= 0 || h <= 0) return;
 
+  int top, bottom;
+  bool round_p = gfx_string_box_radii (s, &top, &bottom);
+  unsigned long tl, br;
   if (face->box == FACE_SIMPLE_BOX)
     {
-      unsigned long c = face->box_color;
-      gfx_drv->fill_rect (s->f, x, y, w, hth, c);              /* top */
-      gfx_drv->fill_rect (s->f, x, y + h - hth, w, hth, c);    /* bottom */
-      if (left_p)
-        gfx_drv->fill_rect (s->f, x, y, vth, h, c);            /* left */
-      if (right_p)
-        gfx_drv->fill_rect (s->f, x + w - vth, y, vth, h, c);  /* right */
+      /* Lines in the color of a background are as translucent as it.  */
+      bool bg_p = (face->box_color == face->background
+                   || gfx_default_bg_p (s->f, face->box_color));
+      tl = br = (bg_p ? gfx_face_bg (s->f, face->box_color)
+                 : face->box_color);
+      gfx_drv->fill_rect (s->f, x, y, w, hth, br);              /* top */
+      gfx_drv->fill_rect (s->f, x, y + h - hth, w, hth, br);    /* bottom */
+      if (box.left_p)
+        gfx_drv->fill_rect (s->f, x, y, vth, h, br);            /* left */
+      if (box.right_p)
+        gfx_drv->fill_rect (s->f, x + w - vth, y, vth, h, br);  /* right */
     }
   else
-    gfx_draw_relief (s, x, y, w, h, hth, vth,
-                     face->box == FACE_RAISED_BOX,
-                     true, true, left_p, right_p);
+    {
+      bool raised_p = face->box == FACE_RAISED_BOX;
+      if (hth > 0 || vth > 0)
+        gfx_draw_relief (s, x, y, w, h, hth, vth, raised_p, !round_p,
+                         true, true, box.left_p, box.right_p);
+      if (round_p)
+        gfx_relief_colors (s, raised_p ? &tl : &br, raised_p ? &br : &tl);
+    }
+  if (round_p)
+    gfx_round_box_corners (s, &box, tl, br);
 }
 
 /* Draw the relief around image glyph string S (tab/tool bar buttons and
@@ -494,7 +752,8 @@ gfx_draw_image_relief (struct glyph_string *s)
 
   if (thick > 0)
     gfx_draw_relief (s, x, y, x1 - x + 1, y1 - y + 1,
-                     thick, thick, raised_p, top_p, bot_p, left_p, right_p);
+                     thick, thick, raised_p, true, top_p, bot_p, left_p,
+                     right_p);
 }
 
 /* -----------------------------------------------------------------------
@@ -837,11 +1096,20 @@ gfx_cursor_colors (struct glyph_string *s, unsigned long *fg,
     }
 }
 
+/* Whether S is a stretch that the cursor covers only in part.  */
+static bool
+gfx_stretch_cursor_p (struct glyph_string *s)
+{
+  return (s->hl == DRAW_CURSOR && !x_stretch_cursor_p && s->first_glyph
+          && s->first_glyph->type == STRETCH_GLYPH);
+}
+
 /* Draw the cursor on the stretch glyph string S, one column wide.  It is
    on the right edge of the stretch in R2L rows.  */
 static void
-gfx_draw_stretch_cursor (struct glyph_string *s, int y, int height)
+gfx_draw_stretch_cursor (struct glyph_string *s)
 {
+  int line = s->face ? max (s->face->box_horizontal_line_width, 0) : 0;
   int left, area_width;
   window_box (s->w, TEXT_AREA, &left, NULL, &area_width, NULL);
   int x0 = max (s->x, left);
@@ -850,14 +1118,26 @@ gfx_draw_stretch_cursor (struct glyph_string *s, int y, int height)
   unsigned long fg, bg;
   gfx_cursor_colors (s, &fg, &bg);
   if (width > 0)
-    gfx_drv->fill_rect (s->f, s->row->reversed_p ? x1 - width : x0, y,
-                        width, height, bg);
+    gfx_drv->fill_rect (s->f, s->row->reversed_p ? x1 - width : x0,
+                        s->y + line, width, s->height - 2 * line, bg);
 }
 
-/* Fill the background of S, unless that is done already.  A string
-   drawn as the cursor gets the cursor color, except for an image, which
-   gets an outline (gfx_draw_glyph_string_impl), and a stretch, unless
-   x-stretch-cursor is non-nil.  The fill is inset
+/* The background color of S.  A string drawn as the cursor has the cursor
+   color, except for an image, which gets an outline
+   (gfx_draw_glyph_string_impl), and a stretch, unless x-stretch-cursor is
+   non-nil.  */
+static unsigned long
+gfx_string_background (struct glyph_string *s)
+{
+  unsigned long fg, bg = gfx_face_bg (s->f, (s->face ? s->face->background
+                                             : 0xFFFFFF));
+  if (s->hl == DRAW_CURSOR && !gfx_stretch_cursor_p (s)
+      && !(s->first_glyph && s->first_glyph->type == IMAGE_GLYPH))
+    gfx_cursor_colors (s, &fg, &bg);
+  return bg;
+}
+
+/* Fill the background of S, unless that is done already.  The fill is inset
    vertically by the box line width, exactly like the NS backend
    (ns_maybe_dumpglyphs_background): for a boxed face (e.g. the selected
    tab-bar tab) this leaves the box edge rows untouched so the relief
@@ -872,18 +1152,15 @@ gfx_draw_glyph_string_background (struct glyph_string *s)
   struct face *face = s->face;
   bool image = s->first_glyph && s->first_glyph->type == IMAGE_GLYPH;
   bool cursor = s->hl == DRAW_CURSOR && !image;
-  bool stretch_cursor = (cursor && !x_stretch_cursor_p && s->first_glyph
-                         && s->first_glyph->type == STRETCH_GLYPH);
+  bool stretch_cursor = gfx_stretch_cursor_p (s);
   /* Images get the full cell height: NS fills s->height without the
      box inset there (ns_dumpglyphs_image notes the inset "was causing
      problems w/tabbar mode"), and the face box is drawn after the
      image anyway.  */
   int blw = (face && !image) ? max (face->box_horizontal_line_width, 0) : 0;
   int y = s->y + blw, h = s->height - 2 * blw;
-  unsigned long fg, bg = gfx_face_bg (f, face ? face->background : 0xFFFFFF);
-  if (cursor && !stretch_cursor)
-    gfx_cursor_colors (s, &fg, &bg);
-  gfx_drv->fill_rect (f, s->x, y, s->background_width, h, bg);
+  gfx_drv->fill_rect (f, s->x, y, s->background_width, h,
+                      gfx_string_background (s));
   /* A face stipple paints its set bits in the face's foreground over the
      background, as on X, stretch glyphs included (NS shows none on
      those).  Like NS, none under the cursor or an image.  The pattern
@@ -896,7 +1173,7 @@ gfx_draw_glyph_string_background (struct glyph_string *s)
       s->row->stipple_p = true;
     }
   if (stretch_cursor)
-    gfx_draw_stretch_cursor (s, y, h);
+    gfx_draw_stretch_cursor (s);
   s->background_filled_p = true;
 }
 
@@ -1191,16 +1468,33 @@ gfx_draw_glyph_string_impl (struct glyph_string *s)
   else if (!GFX_NS_STYLE && s->hl == DRAW_CURSOR && s->first_glyph
            && s->first_glyph->type == CHAR_GLYPH)
     s->background_filled_p = false;
+  else if (gfx_erases_overhang_p (s))
+    s->background_filled_p = false;
 
   gfx_draw_glyph_string_background (s);
 
   if (!s->first_glyph) return;
 
+  /* The face box goes under the text and the decorations, like NS: with
+     a negative line width the box lines share pixels with them.  These
+     types get it on top, unless it has round corners, which erase what is
+     there.  */
+  int top, bottom;
+  bool round_p = gfx_string_box_radii (s, &top, &bottom);
+  bool box_below_p = (round_p
+                      || !(s->first_glyph->type == XWIDGET_GLYPH
+                           || s->first_glyph->type == IMAGE_GLYPH
+                           || s->first_glyph->type == GLYPHLESS_GLYPH));
+  if (box_below_p)
+    gfx_draw_glyph_string_box (s);
+  if (round_p && gfx_stretch_cursor_p (s))
+    gfx_draw_stretch_cursor (s);
+
   /* A view of the window system that lies over the frame.  */
   if (s->first_glyph->type == XWIDGET_GLYPH)
     {
       x_draw_xwidget_glyph_string (s);
-      if (face && face->box != FACE_NO_BOX)
+      if (!box_below_p)
         gfx_draw_glyph_string_box (s);
       return;
     }
@@ -1268,16 +1562,10 @@ gfx_draw_glyph_string_impl (struct glyph_string *s)
         }
       /* The face box is drawn after the image, like NS ("draw box if not
          done already" at the end of ns_draw_glyph_string).  */
-      if (face && face->box != FACE_NO_BOX)
+      if (!box_below_p)
         gfx_draw_glyph_string_box (s);
       return;
     }
-
-  /* The face box goes under the text and the decorations, like NS: with
-     a negative line width the box lines share pixels with them.  A
-     glyphless string gets its box on top, below.  */
-  if (s->first_glyph->type != GLYPHLESS_GLYPH)
-    gfx_draw_glyph_string_box (s);
 
   /* Stretch glyphs have no text, but still get the decorations below
      (e.g. an underlined :extend face filling to the line end).  One
@@ -1308,7 +1596,7 @@ gfx_draw_glyph_string_impl (struct glyph_string *s)
       /* Like NS, these get the face box but no underline, overline or
          strike-through.  */
       gfx_draw_glyphless_glyph_string (s, fg);
-      if (face && face->box != FACE_NO_BOX)
+      if (!box_below_p)
         gfx_draw_glyph_string_box (s);
       return;
     }
@@ -1360,8 +1648,8 @@ gfx_draw_glyph_string_clipped (struct glyph_string *s)
   if (!s->for_overlaps && gfx_drv->in_cycle (s->f))
     {
       for (struct glyph_string *prev = s->prev; prev; prev = prev->prev)
-        if (prev->hl != s->hl
-            && prev->x + prev->width + prev->right_overhang > s->x)
+        if (prev->x + prev->width + prev->right_overhang > s->x
+            && (prev->hl != s->hl || gfx_erases_overhang_p (s)))
           gfx_draw_overhang (s, prev);
       for (struct glyph_string *next = s->next; next; next = next->next)
         if (next->hl != s->hl

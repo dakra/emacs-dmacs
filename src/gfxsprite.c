@@ -377,6 +377,39 @@ underwave (struct sprite *sp)
       }
 }
 
+/* How far (X, Y) is inside of the quarter of an ellipse with the radii RX
+   and RY around the origin, or of the rectangle between the axes if a
+   radius is not positive.  X and Y are positive toward the corner.  */
+static double
+ellipse_depth (double x, double y, double rx, double ry)
+{
+  if (rx <= 0 || ry <= 0)
+    return fmin (rx - x, ry - y);
+  double k = hypot (x / rx, y / ry), g = hypot (x / (rx * rx), y / (ry * ry));
+  return (1 - k) * k / g;
+}
+
+/* Draw the sprite C of a corner, see GFX_SPRITE_CORNER and
+   GFX_SPRITE_CORNER_HALF.  */
+static void
+box_corner (struct sprite *sp, int c)
+{
+  double r = sp->w, pixel = r / (c & 127);
+  double rx = r - (c >> 13 & 63) * pixel, ry = r - (c >> 7 & 63) * pixel;
+  bool right = c >> 19 & 1, lower = c >> 20 & 1, outside = c >> 21 & 1;
+  bool half = c >> 22 & 1;
+
+  for (int y = 0; y < sp->h; y++)
+    for (int x = 0; x < sp->w; x++)
+      {
+        double dx = right ? x + 0.5 : r - x - 0.5;
+        double dy = lower ? y + 0.5 : r - y - 0.5;
+        double inside = sprite_edge (half ? (r - x - y - 1) * M_SQRT1_2
+                                     : ellipse_depth (dx, dy, rx, ry));
+        sprite_cover (sp, x, y, outside ? 1 - inside : inside);
+      }
+}
+
 /* Return true if character C is drawn as a sprite.  */
 bool
 gfx_sprite_p (int c)
@@ -386,16 +419,18 @@ gfx_sprite_p (int c)
           || (c >= 0xE0B0 && c <= 0xE0B3));     /* powerline separators */
 }
 
-/* Rasterize the sprite C, a character for which gfx_sprite_p holds or
-   GFX_SPRITE_UNDERWAVE, for a cell of W x H pixels into PX: W * H
-   coverage bytes, rows from the top.  */
+/* Rasterize the sprite C, a character for which gfx_sprite_p holds,
+   GFX_SPRITE_UNDERWAVE or one from GFX_SPRITE_CORNERS on, for a cell of
+   W x H pixels into PX: W * H coverage bytes, rows from the top.  */
 void
 gfx_sprite_render (int c, int w, int h, unsigned char *px)
 {
   struct sprite sp = { px, w, h, max (1, eighths (1, w)) };
   memset (px, 0, (size_t) w * h);
 
-  if (c == GFX_SPRITE_UNDERWAVE)
+  if (c >= GFX_SPRITE_CORNERS)
+    box_corner (&sp, c);
+  else if (c == GFX_SPRITE_UNDERWAVE)
     underwave (&sp);
   else if (c >= 0xE0B0)
     powerline (&sp, c >= 0xE0B2, c & 1);

@@ -53,6 +53,10 @@ along with GNU Emacs.  If not, see <https://www.gnu.org/licenses/>.  */
 #include TERM_HEADER
 #endif /* HAVE_WINDOW_SYSTEM */
 
+#if defined HAVE_MTL || defined HAVE_GFX_GL
+#include "gfxdrv.h"
+#endif
+
 #include <errno.h>
 
 #include <fpending.h>
@@ -4828,7 +4832,12 @@ update_text_area (struct window *w, struct glyph_row *updated_row, int vpos,
 	  && !(current_row->mode_line_p
 	       && (vpos > (w->current_matrix->tab_line_p
 			   && w->current_matrix->header_line_p))))
-      || current_row->x != desired_row->x)
+      || current_row->x != desired_row->x
+#if defined HAVE_MTL || defined HAVE_GFX_GL
+      || gfx_round_box_in_row_p (w, current_row)
+      || gfx_round_box_in_row_p (w, desired_row)
+#endif
+      )
     {
       output_cursor_to (w, vpos, 0, desired_row->y, desired_row->x);
 

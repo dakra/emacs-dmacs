@@ -2952,7 +2952,7 @@ Draw a box with lines of width 1, in the foreground color.
 @item @var{color}
 Draw a box with lines of width 1, in color @var{color}.
 
-@item @code{(:line-width (@var{vwidth} . @var{hwidth}) :color @var{color} :style @var{style})}
+@item @code{(:line-width (@var{vwidth} . @var{hwidth}) :color @var{color} :style @var{style} :radius @var{radius})}
 You can explicitly specify all aspects of the box with a plist of this
 form.  Any element in this plist can be omitted.
 
@@ -2975,6 +2975,13 @@ The value of @var{style} specifies whether to draw a 3D box.  If it is
 being pressed.  If it is @code{pressed-button}, the box looks like a
 3D button that is being pressed.  If it is @code{nil},
 @code{flat-button} or omitted, a plain 2D box is used.
+
+The value of @var{radius} is the radius of the corners of the box, in
+pixels, or a pair @code{(@var{top} . @var{bottom})} of the radii of the
+upper and of the lower corners.  The default is the value of
+@code{gpu-box-corner-radius}, or 0 for a box around a whole mode line,
+header line or tab line.  Only the GPU display backend draws round
+corners.  @xref{Boxes Around Text,,, gpu, The GPU Display Backend of Emacs}.
 @end table
 
 If you use the @code{:box} face attribute on strings displayed instead

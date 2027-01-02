@@ -316,6 +316,16 @@ The change must neither signal an error nor hang."
       (copy-face a c)
       (should-error (set-face-attribute 'xfaces-test-a nil :inherit b)))))
 
+(ert-deftest xfaces-box-radius ()
+  (let ((face (make-face 'xfaces-tests-box)))
+    (dolist (radius '(nil 0 8 (8 . 0) (0 . 8)))
+      (let ((box `(:line-width 1 :radius ,radius)))
+        (set-face-attribute face nil :box box)
+        (should (equal (face-attribute face :box) box))))
+    (dolist (radius '(-1 1.5 "8" t (8) (8 . -1) (8 . nil) 100000))
+      (should-error (set-face-attribute face nil :box
+                                        `(:line-width 1 :radius ,radius))))))
+
 (provide 'xfaces-tests)
 
 ;;; xfaces-tests.el ends here

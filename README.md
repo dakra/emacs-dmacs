@@ -4,14 +4,16 @@ GNU Emacs with a set of patches, most of them written by an LLM.  They add
 GPU rendering (Metal on macOS, OpenGL on GNU/Linux), new features, bug
 fixes and speed-ups.
 
-<img src="https://gist.githubusercontent.com/dakra/d27f0b0756f7968c8d5211d2f8acc844/raw/e8416d1790515b2cab930a1f5b8aba5fa7bfa92d/demo.webp" width="800" alt="A cursor that stretches between two places, a burning cursor trail from a Ghostty shader, and two windows of which the selected one has a border and the other one is dimmed">
+<img src="https://gist.githubusercontent.com/dakra/d27f0b0756f7968c8d5211d2f8acc844/raw/99880fc41d6eac4c796cbd29d932977ea9566142/demo.webp" width="800" alt="Three windows with round corners, tabs and a gap between them over a photo of the Earth: the cursor stretches from place to place, the selected window has a border and the others are dimmed, a buffer fades into another one, M-x completes in a translucent popup, and a shader for Ghostty lets the cursor leave a burning trail">
 
 It is GNU Emacs otherwise, and works with your configuration and packages.
 [GUIDE.md](GUIDE.md) says what is different at the first start, how to turn it
-off, and how to move from a package to what is built in.
+off, and how to move from a package to what is built in.  The clip has settings
+like those under [Configuring](#configuring).
 
 - **[Drawing with the GPU](#drawing-with-the-gpu):** cursor effects, borders,
-  fades, translucent backgrounds, videos, box-drawing characters without gaps
+  fades, round corners, translucent backgrounds, videos, box-drawing characters
+  without gaps
 - **[Multiple cursors](#multiple-cursors)**, also for yanking and undoing
 - **[Perl-compatible regexps](#perl-compatible-regexps)** in searches and in Lisp code
 - **[A preview for `query-replace`](#a-preview-for-query-replace)** while you type
@@ -59,13 +61,17 @@ narrow text are modes that you turn on.  For example:
 (use-package gpu
   :custom
   (gpu-cursor-animation 'smear)       ; stretch from place to place
-  (gpu-inactive-window-dim 0.15)      ; dim the other windows
+  (gpu-inactive-window-dim 0.3)       ; dim the other windows
+  (gpu-window-gap 6)                  ; pixels between the windows
+  (gpu-window-corner-radius 10)       ; round windows
   (gpu-background-image "~/pictures/earth.jpg"))
 
 (use-package minibuffer-popup
   :hook (after-init . minibuffer-popup-mode)
   :custom
-  (minibuffer-popup-position '(frame . center)))
+  (minibuffer-popup-position '(frame . center))
+  (minibuffer-popup-parameters '((alpha-background . 0.5) ; translucent
+                                 (ns-background-blur . 10)))) ; on macOS
 
 (use-package indent-guides
   :hook (prog-mode yaml-ts-mode))
@@ -84,26 +90,26 @@ feature](GUIDE.md#the-options-of-each-feature) and their defaults.
 
 Emacs uses the GPU from the start.  By default, the cursor slides to a place
 nearby and fades when it blinks, the selected window has a border and flashes
-when you select it, popups have round corners, and popups and other buffers
-fade in.
+when you select it, popups, buttons and labels have round corners, and popups
+and other buffers fade in.
 
 `M-x gpu-set-cursor` tries other cursors, for example one that stretches from
 place to place, and `M-x gpu-set-cursor-shader` runs the cursor shaders that
 people write for the terminal [Ghostty](https://ghostty.org).  The manual
 [shows all of them in motion](https://dakra.github.io/emacs-dmacs/gpu/Cursor-Styles.html).
 
-Windows can have round corners and a gap between them, with
-`gpu-window-corner-radius` and `gpu-window-gap`.
+Windows can have round corners and a gap between them, and there can be an
+image behind the text, here [NASA's photo of the
+Earth](https://www.nasa.gov/image-detail/fd02_for-pao/) from Artemis II.  A
+face can choose the corners of its box, for example for [tabs like those of a
+web browser](https://dakra.github.io/emacs-dmacs/gpu/Boxes-Around-Text.html):
+
+<img src="https://gist.githubusercontent.com/dakra/d27f0b0756f7968c8d5211d2f8acc844/raw/749d6b45e24ddb8c879dd6ceac92528af6cc7609/labels-and-tabs.webp" width="800" alt="Two windows with round corners over a photo of the Earth: an Org file with round labels for the states, dates and tags, and C code, both below tabs like those of a web browser">
 
 Backgrounds can be translucent behind opaque text, on macOS also blurred, and
 video files play in a buffer.  Effects and videos run on while Lisp is busy:
 
 <img src="https://gist.githubusercontent.com/dakra/d27f0b0756f7968c8d5211d2f8acc844/raw/959661983a2973edbca7866b6a00e741f21f98c4/mac.webp" width="800" alt="An Emacs window whose background becomes translucent and then blurred, and a video in a buffer whose clock runs on while Emacs evaluates a Lisp function for three seconds">
-
-There can also be an image behind the text, here [NASA's photo of the
-Earth](https://www.nasa.gov/image-detail/fd02_for-pao/) from Artemis II:
-
-<img src="https://gist.githubusercontent.com/dakra/d27f0b0756f7968c8d5211d2f8acc844/raw/3e5222f338b01d375d3d436ffb6ca21f56b8c777/background-image.webp" width="800" alt="An Emacs window with Lisp code over a photo of the Earth, which the highlighted line and the mode line cover">
 
 Box-drawing characters join without gaps, whatever the font and the line
 spacing.  A tree, a table and a QR code in the font Menlo with a
@@ -173,7 +179,7 @@ a command reads with completion.  It is the minibuffer itself, so Vertico,
 Icomplete, Marginalia, Consult and Embark work in it as usual.  Each command
 can have a position of its own, here `C-x b` at the top of the frame:
 
-<img src="https://gist.githubusercontent.com/dakra/d27f0b0756f7968c8d5211d2f8acc844/raw/42fac8790a13f09977a2ae592586bd97d6ea39a1/minibuffer-popup.webp" width="800" alt="M-x reads a command in a popup over Python code, with the candidates below the input, and C-x b does so at the top of the frame">
+<img src="https://gist.githubusercontent.com/dakra/d27f0b0756f7968c8d5211d2f8acc844/raw/bdb187b6f5217d0b0876e931e645d34b35a3d271/minibuffer-popup.webp" width="800" alt="M-x reads a command in a popup with round corners in the middle of Python code, with the candidates below the input, and C-x b does so at the top of the frame">
 
 [Options](GUIDE.md#completion-in-a-popup)
 · [Coming from `vertico-posframe` or

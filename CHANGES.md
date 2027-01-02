@@ -53,6 +53,13 @@ branch `dmacs`.
   of the window dividers and the internal border.  With
   `gpu-inactive-window-border-color`, the windows other than the selected
   one have a border, too.  All three are off by default.
+- **Give boxes around text round corners**: `gpu-box-corner-radius` is the
+  radius of the corners of boxes, such as buttons and the labels of
+  `org-modern`, by default 5.  The box around a whole mode line, header line
+  or tab line stays square.  The `:box` attribute of a face has the
+  new element `:radius`, a number or a pair for the upper and the lower
+  corners, with which tabs look like those of a web browser.  Over a
+  background image, a box in the color of the background no longer hides it.
 - **Draw the divider above the minibuffer when it shrinks**: the bottom
   divider of the windows above the minibuffer no longer stays in the color
   of the background after the minibuffer got smaller.

@@ -660,6 +660,11 @@ syms_of_gfxfns (void)
   defsubr (&Sgpu_latency_log);
   defsubr (&Sgpu_latency_mark);
   defsubr (&Sgpu_latency_samples);
+
+  DEFVAR_LISP ("gpu-box-corner-radius", Vgpu_box_corner_radius,
+    doc: /* Radius of the corners of face boxes that specify none, or nil.
+This is a user option of gpu.el, whose documentation has the details.  */);
+  XSETFASTINT (Vgpu_box_corner_radius, 5);
 }
 
 #endif /* HAVE_MTL || HAVE_GFX_GL */

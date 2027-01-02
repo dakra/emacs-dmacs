@@ -154,11 +154,12 @@ struct gfx_driver
                             unsigned long color);
   /* Pre-rasterize the printable ASCII of F's default face.  */
   void (*warm_glyph_cache) (struct frame *f);
-  /* Draw the sprite C, a character for which gfx_sprite_p holds or
-     GFX_SPRITE_UNDERWAVE, over the cell (X, Y, W, H) in COLOR.  The
-     driver rasterizes it with gfx_sprite_render at the cell's size in
-     device pixels and caches it.  Returns false, having drawn nothing,
-     when it cannot.  */
+  /* Draw the sprite C, a character for which gfx_sprite_p holds,
+     GFX_SPRITE_UNDERWAVE or one from GFX_SPRITE_CORNERS on, over the cell
+     (X, Y, W, H) in COLOR.  The driver rasterizes it with
+     gfx_sprite_render at the cell's size in device pixels and caches it.
+     The color of a corner may carry an opacity, like that of a fill.
+     Returns false, having drawn nothing, when it cannot.  */
   bool (*draw_sprite) (struct frame *f, int c, int x, int y, int w, int h,
                        unsigned long color);
 
@@ -292,6 +293,7 @@ extern unsigned long gfx_internal_border_color (struct frame *f);
 extern float gfx_background_opacity (struct frame *f, enum gfx_bg_kind kind);
 extern bool gfx_image_p (struct frame *f);
 extern bool gfx_frame_gpu_p (struct frame *f);
+extern bool gfx_round_box_in_row_p (struct window *w, struct glyph_row *row);
 
 /* While true, the window system's own functions draw all frames.  */
 extern bool gfx_suspended;
@@ -328,6 +330,21 @@ extern void gfx_sprite_render (int c, int w, int h, unsigned char *px);
 /* The sprite of one period of a wavy underline, for a cell of 4 by 3
    pixels of the frame.  Its code lies above the character codes.  */
 enum { GFX_SPRITE_UNDERWAVE = 0x400000 };
+
+/* The sprite of a round corner of a box, for a square cell with sides of
+   RADIUS frame pixels, at most 127.  CORNER is 0 for the upper left one, 1
+   for the upper right, 2 for the lower left and 3 for the lower right.
+   The sprite is the part of the cell inside, or else OUTSIDE, of the arc
+   that is X pixels from the vertical and Y pixels from the horizontal edge
+   of the box, each at most 63.  */
+enum { GFX_SPRITE_CORNERS = 0x800000 };
+#define GFX_SPRITE_CORNER(corner, outside, x, y, radius)		\
+  (GFX_SPRITE_CORNERS | (outside) << 21 | (corner) << 19		\
+   | (x) << 13 | (y) << 7 | (radius))
+
+/* The sprite of the upper left half of such a cell.  */
+#define GFX_SPRITE_CORNER_HALF(radius)	\
+  (GFX_SPRITE_CORNERS | 1 << 22 | (radius))
 
 /* Queue a rect to be cleared to the frame background at the start of the
    next render cycle (scroll-bar gutters: their hooks run in the layout

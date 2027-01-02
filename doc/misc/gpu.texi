@@ -57,6 +57,7 @@ Documentation License''.
 * Windows and Popups::          Borders, dimming, flashes and fades.
 * Backgrounds::                 Translucent backgrounds, and images.
 * Box Drawing::                 Lines that join without gaps.
+* Boxes Around Text::           Round corners for labels, buttons and tabs.
 * Videos::                      Playing videos in a buffer.
 * Troubleshooting::             The renderer in use, and its speed.
 * Lisp Interface::              Functions for packages.
@@ -116,8 +117,8 @@ wrote most of its code.
   Emacs uses the backend from the start, for all graphical frames
 (@pxref{Troubleshooting}, for how to check that).  Effects that are on by
 default are the sliding cursor, the fade of a blinking cursor, the border
-around the selected window, its flash, the cross-fade between buffers, and
-the fade and the round corners of popups.
+around the selected window, its flash, the cross-fade between buffers, the
+fade of popups, and the round corners of popups and of boxes around text.
 
   To change them, type @kbd{M-x customize-group @key{RET} gpu @key{RET}}, or
 use @code{setopt} in your init file:
@@ -519,6 +520,55 @@ and the powerline separators itself, so that they fill their character cell.
 Tables, trees and progress bars then have no gaps between the lines, whatever
 the font and the value of @code{line-spacing}.  To see the characters of the
 font instead, set @code{gpu-builtin-box-drawing} to @code{nil}.
+
+@node Boxes Around Text
+@chapter Boxes Around Text
+@cindex round corners
+@cindex boxes around text, round corners
+@cindex buttons, round corners
+@cindex tabs, round corners
+@cindex labels, round corners
+
+@vindex gpu-box-corner-radius
+  The box that a face draws around text has round corners, for example that
+of buttons, tabs, and the labels of packages such as @code{org-modern}.
+@code{gpu-box-corner-radius} is their radius in pixels, by default 5.  For
+square corners, set it to @code{nil}:
+
+@lisp
+(with-eval-after-load 'gpu
+  (setopt gpu-box-corner-radius nil))
+@end lisp
+
+@noindent
+A box around a whole mode line, header line or tab line has square corners
+nevertheless.
+
+@cindex @code{:radius}, in the @code{:box} attribute
+  A face, also that of a mode line, can specify another radius with the
+element @code{:radius} of its @code{:box} attribute (@pxref{Face
+Attributes,,, elisp, The Emacs Lisp Reference Manual}).  It is a number, or
+a pair @w{@code{(@var{top} . @var{bottom})}} for different radii of the upper
+and the lower corners; 0 keeps them square.  A radius of more than half the
+height of the box rounds its ends completely, and that of a 3D box is at
+least the width of its lines.  For example, this gives the tab bar tabs with
+round ends, and the tab line tabs like those of a web browser:
+
+@lisp
+(dolist (face '(tab-bar-tab tab-bar-tab-inactive tab-bar-tab-highlight))
+  (set-face-attribute face nil :box
+                      '(:line-width (8 . 3) :style flat-button :radius 20)))
+(with-eval-after-load 'tab-line
+  (dolist (face '(tab-line-tab tab-line-tab-current tab-line-tab-inactive
+                  tab-line-highlight))
+    (set-face-attribute face nil :box
+                        '(:line-width (8 . 3) :style flat-button
+                          :radius (8 . 0)))))
+@end lisp
+
+@noindent
+GNU Emacs signals an error for a face with @code{:radius}.  The stock
+renderer draws such a box with square corners.
 
 @node Videos
 @chapter Videos

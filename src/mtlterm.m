@@ -2155,6 +2155,7 @@ mtl_batch_append (MtlFrameData *fd, float x0, float y0, float x1, float y1,
 - (void)drawGlyph:(MtlGlyphCacheEntry *)ge
                at:(CGPoint)origin
             color:(unsigned long)fgcolor
+          opacity:(float)opacity
 {
   if (!self.encoder || !g_glyph_pipeline || !ge || ge->width == 0) return;
 
@@ -2176,7 +2177,7 @@ mtl_batch_append (MtlFrameData *fd, float x0, float y0, float x1, float y1,
                     (float) ge->atlas_y / MTL_ATLAS_HEIGHT,
                     (float) (ge->atlas_x + ge->width) / MTL_ATLAS_WIDTH,
                     (float) (ge->atlas_y + ge->height) / MTL_ATLAS_HEIGHT,
-                    fr, fg, fb, 1);
+                    fr, fg, fb, opacity);
 }
 
 /* Rasterize a fringe bitmap (rows of bits, MSB-first like the X backend's
@@ -3227,7 +3228,7 @@ mtl_drv_draw_glyph (struct frame *f, struct gfx_glyph *g,
 {
   [mtl_get_frame_data (f) drawGlyph:(MtlGlyphCacheEntry *) g
                                  at:CGPointMake (x, ybase)
-                              color:color];
+                              color:color opacity:1];
 }
 
 /* Sprites are cached with the glyphs.  A side longer than this many
@@ -3260,7 +3261,9 @@ mtl_drv_draw_sprite (struct frame *f, int c, int x, int y, int w, int h,
       free (px);
     }
 
-  [mtl_get_frame_data (f) drawGlyph:e at:CGPointMake (x, y) color:color];
+  [mtl_get_frame_data (f) drawGlyph:e at:CGPointMake (x, y) color:color
+                            opacity:(c >= GFX_SPRITE_CORNERS
+                                     ? GFX_COLOR_OPACITY (color) : 1)];
   return true;
 }
 

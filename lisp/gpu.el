@@ -927,6 +927,20 @@ keep the font's glyphs."
          (redraw-display))
   :group 'gpu)
 
+(defcustom gpu-box-corner-radius 5
+  "Radius of the round corners of boxes around text, in pixels.
+If nil, the corners are square.  This is for all faces with a `:box'
+attribute that does not specify the `:radius', including buttons, but not
+for a box around a whole mode line, header line or tab line.  A radius of
+more than half the height of a box rounds its ends completely."
+  :type '(choice (const :tag "Square corners" nil)
+                 (natnum :tag "Pixels"))
+  :initialize #'custom-initialize-default
+  :set (lambda (symbol value)
+         (set-default symbol value)
+         (redraw-display))
+  :group 'gpu)
+
 (defun gpu--update-window-border (&rest _)
   "Apply the window border options to all GPU frames."
   (when (fboundp 'gpu-selected-window-border)
